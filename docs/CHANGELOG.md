@@ -7,9 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- [`/settup-git`](../templates/agreement/skills/settup-git/SKILL.md) sets up Git and Git-host work in the project's own instructions — host CLI, branches, checks, issues and PRs/MRs, worktrees — and the guard for destructive git commands. `/git isolation --native` uses the harness's worktree tools; `/git commit --new` and `push --new` commit on a new branch.
+
 ### Removed
 
 - **Breaking:** `agreement` no longer ships the optional `brainstorming` skill.
+- **Breaking:** `agreement` no longer ships the `tracker` skill, `/git guard` or the `/git` project overrides block; `/settup-git` migrates a filled `tracker` skill.
 
 ## [0.5.1] - 2026-11-15
 

@@ -1,12 +1,11 @@
 ---
 name: git
-description: Git work on the user's command — commit, push, switch to an up-to-date branch, do a task in an isolated worktree, guard against destructive git commands, or any other git task in free text.
+description: Git work on the user's command — commit, push, switch to an up-to-date branch, do a task in an isolated worktree, or any other git task in free text.
 disable-model-invocation: true
-argument-hint: "commit | push | <branch> | isolation <task> [--from <branch> | --current] [ide] | guard | <free text>  [--fast] [--one]"
+argument-hint: "commit | push | <branch> | isolation <task> [--from <branch> | --current] [--native] [ide] | <free text>  [--fast] [--one]"
 allowed-tools: Bash(git status *) Bash(git worktree list *) PowerShell(git status *) PowerShell(git worktree list *)
 ---
 
-<astp-block name="commands" description="Routing, safety, commit, push and branch-switching rules" use-when="The user runs /git commands for commits, pushes, branch switching, worktrees or guards" required>
 # Git
 
 Request: $ARGUMENTS
@@ -30,19 +29,18 @@ Route by the first rule that matches, state the pick and the plan in one line, t
 
 This skill covers the git steps; any non-git task in the request runs in the normal flow after the git step instead of stopping at [Report](#report).
 
-| Command                                                                      | Does                                                                                                             |
-|------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------|
-| `commit [--fast] [--one]`                                                    | [Commit](#commit) all uncommitted changes                                                                        |
-| `push [--fast] [--one]`                                                      | [Commit](#commit) if the tree is dirty, then [push](#push)                                                      |
-| `<branch>`                                                                   | [Switch](#switch-branch) to the branch and fast-forward it to origin                                             |
-| `isolation <task> [--from <branch> \| --current] [ide]`                      | Do the task in a separate worktree (alias: `isolate`) — load [references/isolation.md](references/isolation.md) |
-| `isolation cleanup [task]`                                                   | Remove finished isolation worktrees — same reference                                                             |
-| `guard`                                                                      | Make destructive git commands need the user's approval — load [references/guard.md](references/guard.md)         |
+| Command                                                            | Does                                                                                                            |
+|--------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------|
+| `commit [--fast] [--one] [--new]`                                  | [Commit](#commit) all uncommitted changes                                                                       |
+| `push [--fast] [--one] [--new]`                                    | [Commit](#commit) if the tree is dirty, then [push](#push)                                                      |
+| `<branch>`                                                         | [Switch](#switch-branch) to the branch and fast-forward it to origin                                            |
+| `isolation <task> [--from <branch> \| --current] [--native] [ide]` | Do the task in a separate worktree (alias: `isolate`) — load [references/isolation.md](references/isolation.md) |
+| `isolation cleanup [task]`                                         | Remove finished isolation worktrees — same reference                                                            |
 
 ## Before any command
 
 - Detached HEAD, a merge, rebase, cherry-pick or bisect in progress, or a repository other than the one the user works in: stop and report.
-- Project facts come from the project, not from defaults: commit format from `CLAUDE.md` and rules, commitlint config, `CONTRIBUTING`, then `git log`; the default branch, merge strategy and host CLI from the tracker skill when installed, else `git symbolic-ref refs/remotes/origin/HEAD`; the Project overrides section below, when present, wins.
+- Project facts come from the project, not from defaults: its agent instructions (`CLAUDE.md`, `AGENTS.md`, rules), `CONTRIBUTING.md`, commitlint config, then `git log` for the commit format; the default branch from them, else `git symbolic-ref refs/remotes/origin/HEAD`. They also win over the defaults here and in [references/isolation.md](references/isolation.md): branch naming, worktree paths, isolation base and finish, extra approvals.
 
 ## Safety
 
@@ -50,9 +48,10 @@ Never without the user's explicit approval in this conversation:
 
 - push to the default branch, or force in any form — and force only as `--force-with-lease`, only when the user wrote "force";
 - `reset --hard`, `clean`, `checkout -- <path>`, `restore` of the working tree, `stash drop` / `clear` — anything that discards uncommitted work;
-- delete a remote branch, or a local one that is not merged — when the tracker skill is installed, a branch whose PR/MR shows merged counts as merged;
+- delete a remote branch, or a local one that is not merged — a branch whose PR/MR the Git host shows merged counts as merged;
 - rewrite commits that are already pushed (amend, rebase, squash);
-- `--no-verify`.
+- `--no-verify`;
+- any other dangerous or unsafe action.
 
 Always:
 
@@ -60,14 +59,15 @@ Always:
 - Never run what opens an editor or a pager: no `rebase -i`, no `add -p`, no `commit` without a message; use `git --no-pager` or `GIT_PAGER=cat` for output and `GIT_EDITOR=true` where git may ask for a message.
 - Pass a multi-line commit message with `-F <file>`, the file outside the working tree (e.g. `git rev-parse --git-path ASTP_MSG`).
 - A failing hook: show its output; fix the cause if it is in the changes being committed, re-stage and commit again. Files a hook reformatted get re-staged.
-- PRs/MRs, issues and anything else on the Git host go through the tracker skill when installed; without it, ask before running host commands.
+- PRs/MRs, issues and anything else on the Git host follow the project's instructions for it; without them, ask before running host commands.
 
 ## Commit
 
 1. Read `git status` and the diff. Files that look like secrets (`.env`, keys, credentials) are never staged: stop and ask.
 2. Group the changes into logical commits by file — a file mixing concerns stays in one commit, and the plan says so. `--one`: a single commit.
-3. Show the plan — per commit the subject and files — and wait for approval when it has more than one commit or touches files you did not edit in this session. `--fast` skips the wait.
-4. Per commit: `git add -- <paths>`, then `git commit -F <file> -- <paths>` with the message in the project's format — the paths keep changes staged earlier for other commits out.
+3. Show the plan — per commit the subject and files, and with `--new` the new branch name — and wait for approval when it has more than one commit or touches files you did not edit in this session. `--fast` skips the wait.
+4. `--new`: `git switch -c <branch>` from the current branch, named by the project's branch naming from a short slug of the changes (taken: ask for another name); the uncommitted changes move along, and the branch gets no upstream until [push](#push).
+5. Per commit: `git add -- <paths>`, then `git commit -F <file> -- <paths>` with the message in the project's format — the paths keep changes staged earlier for other commits out.
 
 ## Push
 
@@ -84,18 +84,3 @@ Always:
 ## Report
 
 End with what changed — branch, commits (short hash and subject), pushes — and what was left: stash entries, skipped files, worktrees kept.
-</astp-block>
-
-<astp-block name="project_overrides" description="Project-specific branch naming, isolation defaults and worktree setup" use-when="The project overrides default branch naming, worktree paths, isolation base/finish defaults or approval rules" optional>
-## Project overrides
-
-<FILL_INSTRUCTION>
-Fill only what differs from the defaults above and in references/isolation.md, then delete the rest of this instruction:
-- branch naming (e.g. `feat/<task>`);
-- isolation defaults: base (`--current` or a branch name) and finish (`PR`, `merge` or `push`);
-- the install command for a fresh worktree;
-- the worktree root instead of `../.tmp/<repo>/`;
-- gitignored files to copy into a worktree — first offer the user to create a `.worktreeinclude` at the repo root instead (`.gitignore` syntax, also read by Claude Code); list them here only if the user declines;
-- extra actions that need the user's approval.
-</FILL_INSTRUCTION>
-</astp-block>
