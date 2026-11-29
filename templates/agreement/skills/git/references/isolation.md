@@ -25,7 +25,7 @@ flowchart TD
 | `<task>`      | a short kebab-case slug of the task                                                                       |
 | worktree path | `../.tmp/<repo>/<task>` from the main checkout root; `<repo>` is the main checkout's folder name          |
 | `<branch>`    | the project's branch naming applied to `<task>`, else `<task>`                                            |
-| `<target>`    | `--current`: the branch current in the main checkout; `--from <base>` or a base branch named in the request (strip `origin/`): `origin/<base>` after `git fetch origin`, else local `<base>`; else from `Project overrides`, or `origin/<default>` when the main checkout is on `<default>` — on any doubt (e.g. the main checkout is on another branch and no base was named), ask the user before starting. Recorded as `<branch>`'s upstream so it survives across sessions; pushes never pass `-u` |
+| `<target>`    | `--current`: the branch current in the main checkout; `--from <base>` or a base branch named in the request (strip `origin/`): `origin/<base>` after `git fetch origin`, else local `<base>`; else from the project's instructions, or `origin/<default>` when the main checkout is on `<default>` — on any doubt (e.g. the main checkout is on another branch and no base was named), ask the user before starting. Recorded as `<branch>`'s upstream so it survives across sessions; pushes never pass `-u` |
 
 ## Start
 
@@ -39,7 +39,7 @@ Handle the task itself in the normal flow inside the worktree; commit with the [
 
 ## Finish
 
-Once the task is done, use the finish action (`PR`, `merge` or `push`) from the request or `Project overrides`; if neither sets it, ask the user (offer `PR` only when the project uses a Git host; otherwise offer `merge` or `push`). The target is `git rev-parse --abbrev-ref <branch>@{upstream}`.
+Once the task is done, use the finish action (`PR`, `merge` or `push`) from the request or the project's instructions; if neither sets it, ask the user (offer `PR` only when the project uses a Git host; otherwise offer `merge` or `push`). The target is `git rev-parse --abbrev-ref <branch>@{upstream}`.
 
 1. Commit everything in the worktree.
 2. Leave the worktree: `ExitWorktree` when you entered with `EnterWorktree` — while inside, Claude Code blocks git commands aimed at the main checkout.
@@ -48,7 +48,7 @@ Once the task is done, use the finish action (`PR`, `merge` or `push`) from the 
    - Local `<target>` (`--current` or a local-only base) that tracks a remote branch: `git -C <worktree> pull --ff-only` in the worktree where `<target>` is checked out (`git worktree list`), else `git fetch <remote> <remote branch>:<target>`. Diverged: stop and report. A local `<target>` without a remote branch stays as it is: a merge works locally, a PR needs `<target>` pushed first — ask.
 4. `git -C <path> rebase <target>`. When `origin/<branch>` already has commits that the rebase would rewrite, ask first per [Safety](../SKILL.md#safety): if declined, skip the rebase for `PR` or `push`, or stop for `merge`. A conflict: `git -C <path> rebase --abort`, report the files, stop.
 5. Then:
-   - **PR**: `git -C <path> push origin <branch>` (with `--force-with-lease` when the user approved rewriting pushed commits), then open or update the PR against `<target>` without `origin/` — through the `tracker` skill when installed, otherwise ask before running host commands. Keep the worktree and branch: [Clean up](#clean-up) removes them once the PR is merged.
+   - **PR**: `git -C <path> push origin <branch>` (with `--force-with-lease` when the user approved rewriting pushed commits), then open or update the PR against `<target>` without `origin/`, following the project's instructions for the Git host; without them, ask before running host commands. Keep the worktree and branch: [Clean up](#clean-up) removes them once the PR is merged.
    - **push**: push `<branch>` the same way; keep the worktree and branch.
    - **merge**: the branch to fast-forward is `<target>` without `origin/`. In the worktree where that branch is checked out (`git worktree list`), run `git -C <worktree> merge --ff-only <branch>`; if it is not checked out in any worktree, run `git fetch . <branch>:<target branch>` in the main checkout. Then `git worktree remove <path>` and delete `<branch>` (`git branch -d <branch>`, or `-D` when `<target>` was `origin/<base>` and `<target branch>` is not `HEAD`).
 
@@ -56,6 +56,6 @@ Once the task is done, use the finish action (`PR`, `merge` or `push`) from the 
 
 At the end of every `isolation` run, and for `isolation cleanup [task]`, check each worktree under `../.tmp/<repo>/` from `git worktree list`:
 
-- When the `tracker` skill is installed: its branch has a PR the tracker shows merged, the PR head commit equals the local branch tip, and the worktree is clean: `git worktree remove <path>`, then `git branch -D <branch>` — a squash merge leaves the branch unmerged for git.
+- When the project's instructions name a way to query the Git host: its branch has a PR the host shows merged, the PR head commit equals the local branch tip, and the worktree is clean: `git worktree remove <path>`, then `git branch -D <branch>` — a squash merge leaves the branch unmerged for git.
 - Otherwise, or when `isolation cleanup` names a task without a merged PR: ask before removing; uncommitted changes need approval to discard, per Safety.
 - Anything else stays; list it in the report.

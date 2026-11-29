@@ -503,9 +503,9 @@
         },
         "agreement": {
             "name": "agreement",
-            "version": "3.0.0",
-            "description": "Working agreement rule, communication and tracker skills, and /retro, /git, /release and /settup-glossary commands — how the agent decides, asks, scopes changes, writes for the user, works with Git and the issue tracker, releases, establishes project vocabulary and reviews work",
-            "use-when": "Any project or user setup that wants structured agent collaboration, Git and issue-tracker workflows, releases, project vocabulary and session retrospectives",
+            "version": "4.0.0",
+            "description": "Working agreement rule, communication skill, and /retro, /git, /settup-git, /release and /settup-glossary commands — how the agent decides, asks, scopes changes, writes for the user, works with Git and the Git host, releases, establishes project vocabulary and reviews work",
+            "use-when": "Any project or user setup that wants structured agent collaboration, Git and Git-host workflows, releases, project vocabulary and session retrospectives",
             "default": false,
             "platforms": [
                 "claude-code"
@@ -519,14 +519,6 @@
                 {
                     "source": "agreement/skills/communication/SKILL.md",
                     "target": "skills/communication/SKILL.md",
-                    "category": "skill",
-                    "platforms": [
-                        "claude-code"
-                    ]
-                },
-                {
-                    "source": "agreement/skills/tracker/SKILL.md",
-                    "target": "skills/tracker/SKILL.md",
                     "category": "skill",
                     "platforms": [
                         "claude-code"
@@ -566,13 +558,26 @@
                     ]
                 },
                 {
-                    "source": "agreement/skills/git/references/guard.md",
-                    "target": "skills/git/references/guard.md",
+                    "source": "agreement/skills/git/references/isolation.md",
+                    "target": "skills/git/references/isolation.md",
                     "category": "skill"
                 },
                 {
-                    "source": "agreement/skills/git/references/isolation.md",
-                    "target": "skills/git/references/isolation.md",
+                    "source": "agreement/skills/settup-git/SKILL.md",
+                    "target": "skills/settup-git/SKILL.md",
+                    "category": "skill",
+                    "platforms": [
+                        "claude-code"
+                    ]
+                },
+                {
+                    "source": "agreement/skills/settup-git/references/guard.md",
+                    "target": "skills/settup-git/references/guard.md",
+                    "category": "skill"
+                },
+                {
+                    "source": "agreement/skills/settup-git/changelog/migration-agreement-3.md",
+                    "target": "skills/settup-git/changelog/migration-agreement-3.md",
                     "category": "skill"
                 }
             ]
