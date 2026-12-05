@@ -10,11 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - [`/settup-git`](../templates/agreement/skills/settup-git/SKILL.md) sets up Git and Git-host work in the project's own instructions — host CLI, branches, checks, issues and PRs/MRs, worktrees — and the guard for destructive git commands. `/git isolation --native` uses the harness's worktree tools; `/git commit --new` and `push --new` commit on a new branch.
+- [`/settup-working-agreement`](../templates/agreement/skills/settup-working-agreement/SKILL.md) writes the working agreement into the project's own instructions, so it no longer depends on astp blocks or Claude Code rules.
 
 ### Removed
 
 - **Breaking:** `agreement` no longer ships the optional `brainstorming` skill.
 - **Breaking:** `agreement` no longer ships the `tracker` skill, `/git guard` or the `/git` project overrides block; `/settup-git` migrates a filled `tracker` skill.
+- **Breaking:** `agreement` no longer ships the `working-agreement` rule; `astp update` deletes an unedited `rules/working-agreement.md`. Run `/settup-working-agreement` to restore the agreement.
 
 ## [0.5.1] - 2026-11-15
 
