@@ -98,17 +98,6 @@ export async function selectTarget(platform: Platform): Promise<InstallTarget> {
     return resolveTarget(platform, type as InstallTargetType);
 }
 
-export interface BlockOption {
-    /** `<file target>#<name>`. */
-    key: string;
-    name: string;
-    description?: string | null;
-    labels?: string[];
-    file: string;
-    /** Unchecked in a fresh install. */
-    optional: boolean;
-}
-
 export interface BundleEntry {
     /** Resolved bundle (items from its lock source). */
     bundle: Bundle;
@@ -118,25 +107,12 @@ export interface BundleEntry {
     defaults: string[];
     /** Initially selected with `defaults`. */
     preselected: boolean;
-    /** Unit path → its selectable blocks; units without blocks are absent. */
-    blocks: Map<string, BlockOption[]>;
-    /** Block keys checked at start: lock choices, else the non-optional blocks. */
-    blockDefaults: string[];
-}
-
-/** What the tree returns per chosen bundle. */
-export interface BundleChoice {
-    units: string[];
-    /** Chosen block keys of the chosen units. */
-    blocks: string[];
 }
 
 interface TreeRow {
     entry: BundleEntry;
-    /** Present on item and block rows, absent on bundle rows. */
+    /** Present only on item rows. */
     unit?: TemplateUnit;
-    /** Present on block rows. */
-    block?: BlockOption;
 }
 
 type OptionRenderState = "active" | "selected" | "cancelled" | "active-selected" | "submitted" | "inactive";
@@ -171,30 +147,24 @@ function rowState(active: boolean, selected: boolean): OptionRenderState {
 }
 
 /**
- * Bundle, item and block selection on one screen: a collapsed tree of
- * bundles → items → blocks whose child rows appear under → and hide under ←.
+ * Bundle and item selection on one screen. Item rows appear under → and hide under ←.
  * A single bundle starts expanded. Extends the base Prompt — the MultiSelect
  * subclasses own the `cursor` event over a flat list, which fights hidden rows.
  */
-export class BundleTreePrompt extends Prompt<Map<string, BundleChoice>> {
+export class BundleTreePrompt extends Prompt<Map<string, string[]>> {
     /** Bundle names whose item rows are visible. */
     readonly expanded = new Set<string>();
-    /** `unitKey` of items whose block rows are visible. */
-    readonly expandedUnits = new Set<string>();
     /** Bundle name → chosen unit paths (every entry is present, possibly empty). */
     readonly chosen = new Map<string, Set<string>>();
-    /** Bundle name → checked block keys, kept while their item is deselected. */
-    readonly chosenBlocks = new Map<string, Set<string>>();
     cursor = 0;
 
     readonly entries: BundleEntry[];
 
-    constructor(opts: PromptOptions<Map<string, BundleChoice>, BundleTreePrompt> & { entries: BundleEntry[] }) {
+    constructor(opts: PromptOptions<Map<string, string[]>, BundleTreePrompt> & { entries: BundleEntry[] }) {
         super(opts, false);
         this.entries = opts.entries;
         for (const entry of this.entries) {
             this.chosen.set(entry.bundle.name, new Set(entry.preselected ? entry.defaults : []));
-            this.chosenBlocks.set(entry.bundle.name, new Set(entry.blockDefaults));
         }
         const [only] = this.entries;
         if (this.entries.length === 1 && only) this.expanded.add(only.bundle.name);
@@ -202,48 +172,27 @@ export class BundleTreePrompt extends Prompt<Map<string, BundleChoice>> {
         this.on("cursor", (key) => this.move(key));
     }
 
-    /** Bundle rows plus the item and block rows of expanded ones, in manifest order. */
+    /** Bundle rows and the items of expanded bundles, in manifest order. */
     get rows(): TreeRow[] {
         const rows: TreeRow[] = [];
         for (const entry of this.entries) {
             rows.push({ entry });
             if (!this.expanded.has(entry.bundle.name)) continue;
-            for (const unit of entry.units) {
-                rows.push({ entry, unit });
-                if (!this.expandedUnits.has(unitKey(entry, unit))) continue;
-                for (const block of entry.blocks.get(unit.relativePath) ?? []) rows.push({ entry, unit, block });
-            }
+            for (const unit of entry.units) rows.push({ entry, unit });
         }
         return rows;
     }
 
     renderRow(row: TreeRow, active: boolean): string {
         const set = this.chosen.get(row.entry.bundle.name)!;
-        const blockSet = this.chosenBlocks.get(row.entry.bundle.name)!;
-        if (row.unit && row.block) {
-            const blocks = row.entry.blocks.get(row.unit.relativePath)!;
-            const severalFiles = new Set(blocks.map((block) => block.file)).size > 1;
-            const option = {
-                value: row.block.key,
-                label: blockLabel(row.block),
-                hint: severalFiles ? row.block.file : undefined,
-            };
-            const selected = set.has(row.unit.relativePath) && blockSet.has(row.block.key);
-            return `    ${renderBundleOption(option, rowState(active, selected))}`;
-        }
         if (row.unit) {
             const selected = set.has(row.unit.relativePath);
-            const blocks = row.entry.blocks.get(row.unit.relativePath) ?? [];
             const option = {
                 value: row.unit.relativePath,
                 label: unitLabel(row.unit),
                 hint: row.unit.relativePath,
             };
-            const line = `  ${renderBundleOption(option, rowState(active, selected))}`;
-            if (blocks.length === 0 || this.expandedUnits.has(unitKey(row.entry, row.unit))) return line;
-            const checked = selected ? blocks.filter((block) => blockSet.has(block.key)).length : blocks.length;
-            const customized = selected && this.blocksCustomized(row.entry, row.unit);
-            return `${line}\n    ${summaryLine(formatCount("block", checked, blocks.length, customizedMark(customized)))}`;
+            return `  ${renderBundleOption(option, rowState(active, selected))}`;
         }
         const { bundle } = row.entry;
         const option = { value: bundle.name, label: `${bundle.name} — ${bundle.description}` };
@@ -252,7 +201,7 @@ export class BundleTreePrompt extends Prompt<Map<string, BundleChoice>> {
         return `${line}\n  ${summaryLine(this.bundleCounts(row.entry))}`;
     }
 
-    /** Per kind: `4 skills`; `3/4* skills` when an item is unchecked; `1* rule` when its blocks differ from the template's. */
+    /** Per kind; `*` marks a selection that differs from the template defaults. */
     private bundleCounts(entry: BundleEntry): string {
         const set = this.chosen.get(entry.bundle.name)!;
         const picked = set.size > 0;
@@ -263,8 +212,7 @@ export class BundleTreePrompt extends Prompt<Map<string, BundleChoice>> {
             group.total += 1;
             const unitChosen = !picked || set.has(unit.relativePath);
             if (unitChosen) group.chosen += 1;
-            if (picked && (unitChosen === Boolean(unit.optional) || (unitChosen && this.blocksCustomized(entry, unit))))
-                group.customized = true;
+            if (picked && unitChosen === Boolean(unit.optional)) group.customized = true;
             groups.set(kind, group);
         }
         return (
@@ -275,23 +223,13 @@ export class BundleTreePrompt extends Prompt<Map<string, BundleChoice>> {
         );
     }
 
-    /** A checked optional or an unchecked non-optional block. */
-    private blocksCustomized(entry: BundleEntry, unit: TemplateUnit): boolean {
-        const blockSet = this.chosenBlocks.get(entry.bundle.name)!;
-        return (entry.blocks.get(unit.relativePath) ?? []).some((block) => blockSet.has(block.key) === block.optional);
-    }
-
     private refreshValue(): void {
-        const result = new Map<string, BundleChoice>();
+        const result = new Map<string, string[]>();
         for (const entry of this.entries) {
             const set = this.chosen.get(entry.bundle.name)!;
-            const blockSet = this.chosenBlocks.get(entry.bundle.name)!;
             if (set.size === 0) continue;
             const units = entry.units.filter((unit) => set.has(unit.relativePath)).map((unit) => unit.relativePath);
-            const blocks = units.flatMap((unitPath) =>
-                (entry.blocks.get(unitPath) ?? []).filter((block) => blockSet.has(block.key)).map((block) => block.key),
-            );
-            result.set(entry.bundle.name, { units, blocks });
+            result.set(entry.bundle.name, units);
         }
         this.value = result;
     }
@@ -307,40 +245,19 @@ export class BundleTreePrompt extends Prompt<Map<string, BundleChoice>> {
                 this.cursor = (this.cursor + 1) % rows.length;
                 break;
             case "right":
-                if (!row || row.block) break;
-                if (row.unit) {
-                    if (row.entry.blocks.has(row.unit.relativePath))
-                        this.expandedUnits.add(unitKey(row.entry, row.unit));
-                } else if (row.entry.units.length > 0) {
+                if (row && !row.unit && row.entry.units.length > 0) {
                     this.expanded.add(row.entry.bundle.name);
                 }
                 break;
             case "left":
                 if (!row) break;
-                if (row.unit && row.block) {
-                    this.expandedUnits.delete(unitKey(row.entry, row.unit));
-                    this.cursor = this.rows.findIndex((r) => r.unit === row.unit && !r.block);
-                } else if (row.unit) {
-                    this.expanded.delete(row.entry.bundle.name);
-                    this.cursor = this.rows.findIndex((r) => r.entry === row.entry && !r.unit);
-                } else {
-                    this.expanded.delete(row.entry.bundle.name);
-                }
+                this.expanded.delete(row.entry.bundle.name);
+                if (row.unit) this.cursor = this.rows.findIndex((r) => r.entry === row.entry && !r.unit);
                 break;
             case "space": {
                 if (!row) break;
                 const set = this.chosen.get(row.entry.bundle.name)!;
-                if (row.unit && row.block) {
-                    const blockSet = this.chosenBlocks.get(row.entry.bundle.name)!;
-                    if (!set.has(row.unit.relativePath)) {
-                        set.add(row.unit.relativePath);
-                        blockSet.add(row.block.key);
-                    } else if (blockSet.has(row.block.key)) {
-                        blockSet.delete(row.block.key);
-                    } else {
-                        blockSet.add(row.block.key);
-                    }
-                } else if (row.unit) {
+                if (row.unit) {
                     if (set.has(row.unit.relativePath)) set.delete(row.unit.relativePath);
                     else set.add(row.unit.relativePath);
                 } else if (set.size === 0) {
@@ -371,15 +288,11 @@ function customizedMark(customized: boolean): string {
     return customized ? styleText("yellow", "*") : "";
 }
 
-function unitKey(entry: BundleEntry, unit: TemplateUnit): string {
-    return `${entry.bundle.name}\n${unit.relativePath}`;
-}
-
 export function cancelNoBundles(platform: Platform): never {
     throw new CancelledError(`No bundles available for platform '${platform}'.`);
 }
 
-export async function selectBundleItems(entries: BundleEntry[]): Promise<Map<string, BundleChoice>> {
+export async function selectBundleItems(entries: BundleEntry[]): Promise<Map<string, string[]>> {
     const message = "Select bundles and items:\n(Space = toggle, → = expand, ← = collapse, Enter = confirm)";
 
     const prompt = new BundleTreePrompt({
@@ -473,7 +386,7 @@ export async function selectBundleItems(entries: BundleEntry[]): Promise<Map<str
 
     if (p.isCancel(selected)) throw new CancelledError();
 
-    return selected as Map<string, BundleChoice>;
+    return selected as Map<string, string[]>;
 }
 
 export async function confirmInstall(
@@ -510,25 +423,9 @@ export async function selectNewUnits(bundleName: string, units: TemplateUnit[]):
     return selected as string[];
 }
 
-export async function selectBlocks(unitPath: string, blocks: BlockOption[], initial: string[]): Promise<string[]> {
-    const selected = await p.multiselect({
-        message: `Select blocks in ${unitPath}:\n(Space = toggle, Enter = confirm)`,
-        options: blocks.map((block) => ({ value: block.key, label: blockLabel(block), hint: block.file })),
-        initialValues: initial,
-        required: false,
-    });
-    if (p.isCancel(selected)) throw new CancelledError();
-    return selected as string[];
-}
-
 function unitLabel(unit: TemplateUnit): string {
     const head = withLabels(pathLabel(unit.relativePath), unit.labels);
     return unit.description ? `${head} — ${unit.description}` : head;
-}
-
-function blockLabel(block: BlockOption): string {
-    const head = withLabels(block.name, block.labels);
-    return block.description ? `${head} — ${block.description}` : head;
 }
 
 function withLabels(name: string, labels?: string[]): string {
@@ -579,7 +476,7 @@ export async function confirmDelete(
 export function showCheckReport(
     report: UpdateReport,
     target: InstallTarget,
-    changed: Array<{ path: string; modified: boolean; force: "replace" | "delete" | null }>,
+    changed: Array<{ path: string; force: "replace" | "delete" | null }>,
 ): void {
     const lines: string[] = [];
     lines.push("Bundle         Installed   Available   Status");
@@ -617,14 +514,13 @@ export function showCheckReport(
         lines.push("");
         lines.push(`Changed locally — \`astp update\` keeps them:`);
         for (const unit of changed) {
-            const label = unit.modified ? "modified" : "text edited";
             const hint =
                 unit.force === "delete"
                     ? `, removed upstream; \`astp update --force --platform ${target.platform} --target ${target.type}\` deletes it`
                     : unit.force === "replace"
                       ? `; \`astp update --force --platform ${target.platform} --target ${target.type}\` replaces it`
                       : "";
-            lines.push(`  • ${unit.path} — ${label}${hint}`);
+            lines.push(`  • ${unit.path} — modified${hint}`);
         }
     }
 
@@ -650,10 +546,11 @@ export function showUpdateReport(report: UpdateReport): void {
     if (lines.length > 0) p.log.info(lines.join("\n"));
 }
 
-export function warnModified(files: FileStatus[], command: string): void {
+export function warnModified(files: FileStatus[], command?: string): void {
     const paths = files.map((f) => `  • ${f.targetPath}`).join("\n");
+    const retry = command ? `\nRetry with \`${command}\`.` : "";
     p.log.warn(
-        `${describeUnitCounts(files.map((file) => ({ kind: file.kind, path: file.targetPath })))} modified locally — skipped:\n${paths}\nRun \`${command}\` to overwrite them.`,
+        `${describeUnitCounts(files.map((file) => ({ kind: file.kind, path: file.targetPath })))} modified locally — skipped:\n${paths}${retry}`,
     );
 }
 
@@ -675,32 +572,21 @@ export function warnKeptRemoved(units: FileStatus[]): void {
     );
 }
 
-export function warnReleased(units: FileStatus[], blockKeys: string[]): void {
-    const list = [...units.map((unit) => unit.targetPath), ...blockKeys].map((entry) => `  • ${entry}`).join("\n");
+export function warnReleased(units: FileStatus[]): void {
+    const list = units.map((unit) => `  • ${unit.targetPath}`).join("\n");
     p.log.warn(`Removed upstream but changed locally — left in place, no longer managed by astp:\n${list}`);
 }
 
-export function warnForeign(
-    bundleName: string,
-    units: ForeignUnit[],
-    blockKeys: string[],
-    target: InstallTarget,
-    source?: string,
-): void {
+export function warnForeign(bundleName: string, units: ForeignUnit[], target: InstallTarget, source?: string): void {
     const owned = units.filter(
         (unit): unit is ForeignUnit & { owner: { bundle: string; path: string } } => unit.owner !== undefined,
     );
     const foreign = units.filter((unit) => unit.owner === undefined);
-    if (foreign.length > 0 || blockKeys.length > 0) {
-        const list = [...foreign.map((unit) => unit.targetPath), ...blockKeys]
-            .map((entry) => `  • ${entry}`)
+    if (foreign.length > 0) {
+        const list = foreign.map((unit) => `  • ${unit.targetPath}`).join("\n");
+        const commands = foreign
+            .map((unit) => `  ${installRetry(bundleName, [`--skill ${unit.targetPath}`, "--force"], target, source)}`)
             .join("\n");
-        const commands = [
-            ...foreign.map(
-                (unit) => `  ${installRetry(bundleName, [`--skill ${unit.targetPath}`, "--force"], target, source)}`,
-            ),
-            ...blockKeys.map((key) => `  ${installRetry(bundleName, [`--block ${key}`, "--force"], target, source)}`),
-        ].join("\n");
         p.log.warn(
             `Already present with other content — left untouched, recorded as declined:\n${list}\nTo overwrite, run:\n${commands}`,
         );
@@ -729,23 +615,10 @@ export function warnForeign(
     }
 }
 
-export function warnKeptBlocks(keys: string[]): void {
-    const list = keys.map((key) => `  • ${key}`).join("\n");
-    p.log.warn(
-        `${keys.length} block${keys.length === 1 ? "" : "s"} not selected but changed locally — kept:\n${list}\nUse --force to delete them.`,
-    );
-}
-
-export function warnBlockConflicts(keys: string[]): void {
-    const list = keys.map((key) => `  • ${key}`).join("\n");
-    p.log.warn(
-        `${keys.length} block${keys.length === 1 ? "" : "s"} changed locally and in the template — the new version was added as a <FILL_INSTRUCTION>:\n${list}`,
-    );
-}
-
-export function warnLegacyModified(files: FileStatus[], command: string): void {
+export function warnLegacyModified(files: FileStatus[], command?: string): void {
     const paths = files.map((file) => `  • ${file.targetPath}`).join("\n");
-    p.log.warn(`Legacy units modified locally — skipped:\n${paths}\nRun \`${command}\` to replace them.`);
+    const retry = command ? `\nRetry with \`${command}\`.` : "";
+    p.log.warn(`Legacy units modified locally — skipped:\n${paths}${retry}`);
 }
 
 export function warnUnavailable(entries: Array<{ bundle: string; message: string }>, target: InstallTarget): void {

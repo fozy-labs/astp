@@ -60,17 +60,16 @@ program
 
 program
     .command("install")
-    .description("Install a bundle, or add units and blocks to it")
+    .description("Install a bundle, or add units to it")
     .argument("[bundle]", "Bundle name; required without a terminal")
     .option("--source <spec>", SOURCE_HELP)
     .option("--skill <name>", "Add a unit by name or path; repeatable", collect)
-    .option("--block <name>", "Add a block by name or key (file#name), with its unit; repeatable", collect)
     .option("--force", "Overwrite files changed locally or not installed by astp")
     .option("--platform <name>", PLATFORM_HELP)
     .option("--target <type>", TARGET_HELP)
     .addHelpText(
         "after",
-        "\nWithout --skill or --block: a terminal asks which units to install; without one,\nevery non-optional unit and block is selected, clearing earlier declines.\n--skill and --block add to the current selection. With --skill or --block,\n--force covers only the named units and blocks.",
+        "\nWithout --skill: a terminal asks which units to install; without one,\nevery non-optional unit is selected, clearing earlier declines.\n--skill adds to the current selection and scopes --force to the named units.",
     )
     .action(
         async (
@@ -78,7 +77,6 @@ program
             options: {
                 source?: string;
                 skill?: string[];
-                block?: string[];
                 force?: boolean;
                 platform?: string;
                 target?: string;
@@ -88,7 +86,6 @@ program
                 bundle,
                 source: options.source,
                 skills: options.skill,
-                blocks: options.block,
                 force: options.force,
                 platform: parsePlatform(options.platform),
                 target: parseTarget(options.target),
@@ -143,10 +140,10 @@ program
 
 program
     .command("list")
-    .description("List bundles, or the units and blocks of one bundle")
+    .description("List bundles, or the units of one bundle")
     .argument("[bundle]", "Bundle name to list")
     .option("--source <spec>", SOURCE_HELP)
-    .option("--json", "Print JSON only; requires --target. Block keys are values for install --block")
+    .option("--json", "Print JSON only; requires --target")
     .option("--platform <name>", PLATFORM_HELP)
     .option("--target <type>", TARGET_HELP)
     .action(

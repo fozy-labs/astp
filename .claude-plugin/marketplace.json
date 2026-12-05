@@ -11,18 +11,23 @@
         {
             "name": "agreement",
             "source": "./templates/agreement",
-            "description": "Working agreement rule, communication and tracker skills and /retro, /git and /release commands — how the agent decides, asks, scopes changes, writes for the user, works with Git and the issue tracker, releases and reviews work",
-            "version": "2.0.0",
+            "description": "Communication skill and /settup-working-agreement, /retro, /git, /settup-git, /settup-release and /settup-glossary commands — how the agent decides, asks, scopes changes, writes for the user, works with Git and the Git host, releases, establishes project vocabulary and reviews work",
+            "version": "3.0.0",
             "skills": [
                 "./skills/communication",
-                "./skills/retro"
+                "./skills/git",
+                "./skills/retro",
+                "./skills/settup-git",
+                "./skills/settup-glossary",
+                "./skills/settup-release",
+                "./skills/settup-working-agreement"
             ]
         },
         {
             "name": "astp",
             "source": "./templates/astp",
-            "description": "astp CLI skill — install, update and fill astp bundles from an agent",
-            "version": "2.0.0",
+            "description": "astp CLI skill — install, update and recommend astp bundles from an agent",
+            "version": "3.0.0",
             "skills": [
                 "./skills/astp"
             ]
@@ -64,8 +69,8 @@
         {
             "name": "thinking",
             "source": "./templates/thinking",
-            "description": "Reasoning skills — design decision derivation, plus optional experimental analysis, software architecture, and testing",
-            "version": "3.0.0",
+            "description": "Experimental reasoning skills — design decision derivation, analysis, software architecture, and testing",
+            "version": "3.0.1",
             "skills": [
                 "./skills/analysis",
                 "./skills/design-derivation",

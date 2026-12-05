@@ -1,23 +1,18 @@
 import fs from "node:fs/promises";
 
 import {
-    assertBundleBlocks,
     assertBundleSources,
     compareVersions,
     downloadBundle,
     downloadBundleRefs,
     groupTemplateItems,
-    hasFillInstruction,
     isOptionalRef,
     loadInstalled,
-    ownTemplateContent,
-    readUnitBlockFiles,
     readUnitDescription,
     syncBundle,
     validateUnitTargets,
     writeLock,
 } from "@/core/index.js";
-import type { BlockSelections, UnitBlockFile } from "@/core/index.js";
 import type { TemplateUnit } from "@/core/units.js";
 import type { Bundle, FileStatus, InstalledBundle, InstallTarget, InstallTargetType, Platform } from "@/types/index.js";
 import { resolveTarget } from "@/types/index.js";
@@ -31,16 +26,13 @@ import {
     showSuccess,
     showUpdateReport,
     spinner,
-    warnBlockConflicts,
     warnForeign,
-    warnKeptBlocks,
     warnKeptRemoved,
     warnLegacyModified,
     warnModified,
     warnReleased,
 } from "@/ui/prompts.js";
 
-import { selectUpdateBlocks } from "./blocks.js";
 import { mergeReports, Sources } from "./sources.js";
 
 export interface UpdateOptions {
@@ -59,7 +51,6 @@ interface UpdatePlan {
     units: TemplateUnit[];
     selected: Set<string>;
     declined: Set<string>;
-    blockSelections: BlockSelections;
 }
 
 export async function executeUpdate(options: UpdateOptions): Promise<void> {
@@ -111,7 +102,7 @@ export async function executeUpdate(options: UpdateOptions): Promise<void> {
         if (options.force) {
             for (const bundle of installedState.bundles) {
                 if (
-                    bundle.units.some((unit) => unit.state === "modified" || (unit.blocks?.edited.length ?? 0) > 0) &&
+                    bundle.units.some((unit) => unit.state === "modified") &&
                     opened.get(bundle.bundleName)!.manifest.bundles[bundle.bundleName]
                 ) {
                     bundleNames.add(bundle.bundleName);
@@ -119,46 +110,25 @@ export async function executeUpdate(options: UpdateOptions): Promise<void> {
             }
         }
         if (report.updates.length > 0 || report.notInManifest.length > 0) showUpdateReport(report);
-        if (bundleNames.size === 0) {
-            if (report.notInManifest.length === 0) showInfo("All bundles up to date.");
-            if (!options.force) {
-                const modifiedLockUnits: FileStatus[] = [];
-                const modifiedLegacyUnits: FileStatus[] = [];
-                for (const bundle of installedState.bundles) {
-                    for (const unit of bundle.units) {
-                        if (unit.state !== "modified") continue;
-                        const status: FileStatus = {
-                            targetPath: unit.relativePath,
-                            kind: unit.kind,
-                            state: unit.origin === "legacy" ? "legacy" : unit.state,
-                        };
-                        (unit.origin === "legacy" ? modifiedLegacyUnits : modifiedLockUnits).push(status);
-                    }
-                }
-                if (modifiedLockUnits.length > 0)
-                    warnModified(
-                        modifiedLockUnits,
-                        `astp update --force --platform ${target.platform} --target ${target.type}`,
-                    );
-                if (modifiedLegacyUnits.length > 0)
-                    warnLegacyModified(
-                        modifiedLegacyUnits,
-                        `astp update --force --platform ${target.platform} --target ${target.type}`,
-                    );
-            }
-            await persistResolvedCommits();
-            return;
-        }
 
-        const forceOnly = new Set(
-            [...bundleNames].filter(
-                (name) =>
-                    !report.updates.some((update) => update.bundleName === name) &&
-                    !installedState.bundles
-                        .find((bundle) => bundle.bundleName === name)!
-                        .units.some((unit) => unit.state === "modified"),
-            ),
-        );
+        const forceCommand = `astp update --force --platform ${target.platform} --target ${target.type}`;
+        const unchanged: FileStatus[] = [];
+        const unavailable: FileStatus[] = [];
+        for (const { bundleName, units } of installedState.bundles) {
+            if (bundleNames.has(bundleName)) continue;
+            const skipped = opened.get(bundleName)!.manifest.bundles[bundleName] ? unchanged : unavailable;
+            for (const unit of units) {
+                if (unit.state !== "modified") continue;
+                skipped.push({
+                    targetPath: unit.relativePath,
+                    kind: unit.kind,
+                    state: unit.origin === "legacy" ? "legacy" : unit.state,
+                });
+            }
+        }
+        warnSkippedModified(unchanged, forceCommand);
+        warnSkippedModified(unavailable);
+
         const plans: UpdatePlan[] = [];
         for (const bundleName of bundleNames) {
             const { source, spec, manifest } = opened.get(bundleName)!;
@@ -183,7 +153,6 @@ export async function executeUpdate(options: UpdateOptions): Promise<void> {
             tempDirs.push(tempDir);
             s.stop(`Downloaded ${bundleName}.`);
             await assertBundleSources(tempDir, bundleName, downloadUnits);
-            await assertBundleBlocks(tempDir, bundleName, downloadUnits);
             for (const unit of units) {
                 const description = await readUnitDescription(tempDir, unit);
                 if (description) unit.description = description;
@@ -204,24 +173,12 @@ export async function executeUpdate(options: UpdateOptions): Promise<void> {
             if (selectedRefs.length > 0) {
                 await downloadBundleRefs(source, bundle, selectedRefs, tempDir);
                 await assertBundleSources(tempDir, bundleName, selectedRefs);
-                await assertBundleBlocks(tempDir, bundleName, selectedRefs);
                 for (const unit of selectedRefs) {
                     const description = await readUnitDescription(tempDir, unit);
                     if (description) unit.description = description;
                 }
             }
 
-            if (forceOnly.has(bundleName) && !(await hasRestorableEdit(tempDir, units, installed, platform))) continue;
-
-            const blockSelections: BlockSelections = new Map();
-            for (const unit of units) {
-                if (!selected.has(unit.relativePath)) continue;
-                const blockFiles = await readUnitBlockFiles(tempDir, unit, platform);
-                if (blockFiles.size === 0) continue;
-                const lockUnit = installedState.lock.bundles[bundleName]?.units[unit.relativePath];
-                const selections = await selectUpdateBlocks(unit.relativePath, blockFiles, lockUnit);
-                for (const [fileTarget, selection] of selections) blockSelections.set(fileTarget, selection);
-            }
             plans.push({
                 bundleName,
                 bundle,
@@ -232,7 +189,6 @@ export async function executeUpdate(options: UpdateOptions): Promise<void> {
                 units,
                 selected,
                 declined,
-                blockSelections,
             });
         }
 
@@ -255,28 +211,16 @@ export async function executeUpdate(options: UpdateOptions): Promise<void> {
                 units: plan.units,
                 selected: plan.selected,
                 declined: plan.declined,
-                blockSelections: plan.blockSelections,
                 force: options.force ?? false,
             });
             totals.installed.push(...result.installed);
             totals.removed.push(...result.removed);
             totals.skipped.push(...result.skipped, ...result.foreign);
             totals.kept.push(...result.kept, ...result.released);
-            const legacy = result.skipped.filter((status) => status.state === "legacy");
-            const modified = result.skipped.filter((status) => status.state !== "legacy");
-            if (modified.length > 0)
-                warnModified(modified, `astp update --force --platform ${target.platform} --target ${target.type}`);
-            if (legacy.length > 0)
-                warnLegacyModified(legacy, `astp update --force --platform ${target.platform} --target ${target.type}`);
+            warnSkippedModified(result.skipped, forceCommand);
             if (result.kept.length > 0) warnKeptRemoved(result.kept);
-            if (result.keptBlocks.length > 0) warnKeptBlocks(result.keptBlocks);
-            if (result.released.length > 0 || result.releasedBlocks.length > 0) {
-                warnReleased(result.released, result.releasedBlocks);
-            }
-            if (result.foreign.length > 0 || result.foreignBlocks.length > 0) {
-                warnForeign(plan.bundleName, result.foreign, result.foreignBlocks, target);
-            }
-            if (result.conflictBlocks.length > 0) warnBlockConflicts(result.conflictBlocks);
+            if (result.released.length > 0) warnReleased(result.released);
+            if (result.foreign.length > 0) warnForeign(plan.bundleName, result.foreign, target);
             s.stop(`Updated ${plan.bundleName}.`);
         }
 
@@ -297,26 +241,11 @@ export async function executeUpdate(options: UpdateOptions): Promise<void> {
     }
 }
 
-async function hasRestorableEdit(
-    tempDir: string,
-    units: ReturnType<typeof groupTemplateItems>,
-    installed: InstalledBundle | undefined,
-    platform: Platform,
-): Promise<boolean> {
-    const editedKeys = (installed?.units ?? []).flatMap((unit) => unit.blocks?.edited ?? []);
-    if (editedKeys.length === 0) return false;
-    const blockFiles = new Map<string, UnitBlockFile>();
-    for (const unit of units) {
-        for (const [target, file] of await readUnitBlockFiles(tempDir, unit, platform)) blockFiles.set(target, file);
-    }
-    for (const key of editedKeys) {
-        const hashIndex = key.lastIndexOf("#");
-        const block = blockFiles
-            .get(key.slice(0, hashIndex))
-            ?.blocks.find((candidate) => candidate.name === key.slice(hashIndex + 1));
-        if (!block || !hasFillInstruction(ownTemplateContent(block))) return true;
-    }
-    return false;
+function warnSkippedModified(skipped: FileStatus[], command?: string): void {
+    const legacy = skipped.filter((status) => status.state === "legacy");
+    const modified = skipped.filter((status) => status.state !== "legacy");
+    if (modified.length > 0) warnModified(modified, command);
+    if (legacy.length > 0) warnLegacyModified(legacy, command);
 }
 
 function countStatuses(statuses: FileStatus[]): string {

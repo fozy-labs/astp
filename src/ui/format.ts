@@ -23,7 +23,7 @@ export function unitCountKind(unit: { kind: "file" | "skill"; path: string }): (
     return "file";
 }
 
-/** `9 blocks`, or `8/9 blocks` when only part is chosen; `mark` follows the number. */
+/** `9 skills`, or `8/9 skills` when only part is chosen; `mark` follows the number. */
 export function formatCount(label: string, chosen: number, total: number, mark = ""): string {
     return `${chosen < total ? `${chosen}/${total}` : total}${mark} ${label}${total === 1 ? "" : "s"}`;
 }

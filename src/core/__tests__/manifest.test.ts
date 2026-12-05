@@ -308,7 +308,30 @@ describe("validateManifest", () => {
             { ...rule("core", "rules/b.md"), targets: { "claude-code": "AGENTS.md" } },
         ];
         expect(() => validateManifest({ ...withBundle("core", items), schemaVersion: "3.0" })).toThrow(
-            `Invalid bundle 'core': items for platform 'claude-code' "AGENTS.md" and "AGENTS.md" collide`,
+            /claude-code.*core\/rules\/a\.md.*core\/rules\/b\.md.*overlap/,
+        );
+    });
+
+    it.each(["skills/x/extra.md", "skills/x", "skills"])(
+        "rejects a rule override at %s that overlaps a regular skill unit",
+        (target) => {
+            const skill = { ...rule("core", "skills/x/SKILL.md"), category: "skill" };
+            const file = { ...rule("core", "rules/a.md"), targets: { "claude-code": target } };
+            const data = { ...withBundle("core", [skill, file]), schemaVersion: "3.0" };
+            expect(() => validateManifest(data)).toThrow(
+                /claude-code.*core\/skills\/x\/SKILL\.md.*core\/rules\/a\.md.*overlap/,
+            );
+        },
+    );
+
+    it("rejects overlapping units across bundles after platform overrides and case folding", () => {
+        const skill = withBundle("core", [{ ...rule("core", "skills/x/SKILL.md"), category: "skill" }]);
+        const file = withBundle("extra", [
+            { ...rule("extra", "rules/a.md"), targets: { "claude-code": "skills/X/custom.md" } },
+        ]);
+        const manifest = { schemaVersion: "3.0", bundles: { ...skill.bundles, ...file.bundles } };
+        expect(() => validateManifest(manifest)).toThrow(
+            /claude-code.*core\/skills\/x\/SKILL\.md.*extra\/rules\/a\.md.*overlap/,
         );
     });
 
@@ -323,9 +346,7 @@ describe("validateManifest", () => {
             ...data.bundles.core,
             refs: [{ source: "gh:o/r/x", target: "skills/external" }],
         };
-        expect(() => validateManifest(data)).toThrow(
-            `Invalid bundle 'core': items and refs for platform 'claude-code'`,
-        );
+        expect(() => validateManifest(data)).toThrow(/claude-code.*core\/rules\/a\.md.*gh:o\/r\/x.*overlap/);
     });
 
     it("ignores filtered-out file items when checking platform target collisions", () => {

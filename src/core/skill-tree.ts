@@ -2,14 +2,11 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { extractFrontmatter } from "./blocks.js";
 import { computeHash, stripAstpFields } from "./frontmatter.js";
 import type { TemplateUnit } from "./units.js";
 
 export interface TreeHashOptions {
     stripRootAstpFields?: boolean;
-    /** Files with `<astp-block>` blocks contribute only their frontmatter to the hash. */
-    blockFiles?: ReadonlySet<string>;
 }
 
 export async function computeSkillTreeHash(skillDir: string, options: TreeHashOptions = {}): Promise<string> {
@@ -17,19 +14,13 @@ export async function computeSkillTreeHash(skillDir: string, options: TreeHashOp
     return computeFileListHash(skillDir, files, options, special);
 }
 
-export async function computeTemplateUnitHash(
-    tempDir: string,
-    unit: TemplateUnit,
-    options: TreeHashOptions = {},
-): Promise<string> {
+export async function computeTemplateUnitHash(tempDir: string, unit: TemplateUnit): Promise<string> {
     if (unit.kind === "file") {
         const content = await fs.readFile(path.join(tempDir, unit.item.target), "utf8");
-        return options.blockFiles?.has(unit.item.target)
-            ? computeHash(extractFrontmatter(content))
-            : computeHash(content);
+        return computeHash(content);
     }
     const relativePaths = unit.items.map((item) => path.posix.relative(unit.relativePath, item.target));
-    return computeFileListHash(path.join(tempDir, unit.relativePath), relativePaths, options);
+    return computeFileListHash(path.join(tempDir, unit.relativePath), relativePaths);
 }
 
 async function computeFileListHash(
@@ -48,9 +39,7 @@ async function computeFileListHash(
         const bytes =
             options.stripRootAstpFields && relativePath === "SKILL.md"
                 ? Buffer.from(stripAstpFields(fileBytes.toString("utf8")), "utf8")
-                : options.blockFiles?.has(relativePath)
-                  ? Buffer.from(extractFrontmatter(fileBytes.toString("utf8")), "utf8")
-                  : fileBytes;
+                : fileBytes;
         const normalizedBytes = normalizeLineEndings(bytes);
         const fileHash = createHash("sha256").update(normalizedBytes).digest("hex");
         lines.push({ path: relativePath, line: `${fileHash}  ${relativePath}\n` });

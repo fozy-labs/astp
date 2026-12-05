@@ -57,7 +57,6 @@ vi.mock("@/ui/prompts.js", async (importOriginal) => ({
     selectTarget: vi.fn(),
     selectBundleItems: vi.fn(),
     cancelNoBundles: vi.fn(),
-    selectBlocks: vi.fn(),
     selectNewUnits: vi.fn(),
     confirmInstall: vi.fn(),
     showSuccess: vi.fn(),
@@ -66,8 +65,6 @@ vi.mock("@/ui/prompts.js", async (importOriginal) => ({
     showUpdateReport: vi.fn(),
     warnModified: vi.fn(),
     warnLegacyModified: vi.fn(),
-    warnBlockConflicts: vi.fn(),
-    warnKeptBlocks: vi.fn(),
     warnKeptRemoved: vi.fn(),
     warnReleased: vi.fn(),
     warnForeign: vi.fn(),
@@ -262,7 +259,6 @@ describe("E2E: install", () => {
         expect(mockWarnForeign).toHaveBeenCalledWith(
             "core",
             expect.arrayContaining([expect.objectContaining({ targetPath: "skills/orchestrate", kind: "skill" })]),
-            [],
             makeProjectTarget(projectDir),
             undefined,
         );
@@ -313,7 +309,6 @@ describe("E2E: install", () => {
         expect(mockWarnForeign).toHaveBeenCalledWith(
             "core",
             expect.arrayContaining([expect.objectContaining({ targetPath: "skills/orchestrate", kind: "skill" })]),
-            [],
             makeProjectTarget(projectDir),
             undefined,
         );
@@ -341,10 +336,7 @@ describe("E2E: install", () => {
                 new Map(
                     entries
                         .filter((entry) => ["core", "pipeline"].includes(entry.bundle.name))
-                        .map((entry) => [
-                            entry.bundle.name,
-                            { units: entry.units.map((unit) => unit.relativePath), blocks: entry.blockDefaults },
-                        ]),
+                        .map((entry) => [entry.bundle.name, entry.units.map((unit) => unit.relativePath)]),
                 ),
         );
         mockDownloadBundle.mockImplementation(async (_source, { name: bundleName }) => {
@@ -364,12 +356,7 @@ describe("E2E: install", () => {
         mockIsInteractive.mockReturnValue(true);
         mockSelectBundleItems.mockImplementation(
             async (entries) =>
-                new Map(
-                    entries.map((entry) => [
-                        entry.bundle.name,
-                        { units: entry.units.map((unit) => unit.relativePath), blocks: entry.blockDefaults },
-                    ]),
-                ),
+                new Map(entries.map((entry) => [entry.bundle.name, entry.units.map((unit) => unit.relativePath)])),
         );
         mockConfirmInstall.mockRejectedValue(new CancelledError());
         const downloadedDirs: string[] = [];
@@ -404,10 +391,7 @@ describe("E2E: install", () => {
                 new Map(
                     entries
                         .filter((entry) => entry.bundle.name === "core")
-                        .map((entry) => [
-                            entry.bundle.name,
-                            { units: entry.units.map((unit) => unit.relativePath), blocks: entry.blockDefaults },
-                        ]),
+                        .map((entry) => [entry.bundle.name, entry.units.map((unit) => unit.relativePath)]),
                 ),
         );
 
@@ -444,10 +428,7 @@ describe("E2E: install", () => {
                 new Map(
                     entries
                         .filter((entry) => entry.bundle.name === "pipeline")
-                        .map((entry) => [
-                            entry.bundle.name,
-                            { units: entry.units.map((unit) => unit.relativePath), blocks: entry.blockDefaults },
-                        ]),
+                        .map((entry) => [entry.bundle.name, entry.units.map((unit) => unit.relativePath)]),
                 ),
         );
 
@@ -496,12 +477,7 @@ describe("E2E: install", () => {
         });
         mockSelectBundleItems.mockImplementation(
             async (entries) =>
-                new Map(
-                    entries.map((entry) => [
-                        entry.bundle.name,
-                        { units: entry.units.map((unit) => unit.relativePath), blocks: entry.blockDefaults },
-                    ]),
-                ),
+                new Map(entries.map((entry) => [entry.bundle.name, entry.units.map((unit) => unit.relativePath)])),
         );
 
         await executeInstall({ platform: "claude-code", target: "project" });
@@ -584,10 +560,7 @@ describe("E2E: install", () => {
         });
         mockIsInteractive.mockReturnValue(true);
         mockSelectBundleItems.mockImplementation(
-            async (entries) =>
-                new Map(
-                    entries.map((entry) => [entry.bundle.name, { units: entry.defaults, blocks: entry.blockDefaults }]),
-                ),
+            async (entries) => new Map(entries.map((entry) => [entry.bundle.name, entry.defaults])),
         );
 
         await installBundle("core");
@@ -618,14 +591,7 @@ describe("E2E: install", () => {
         const rootDir = path.join(projectDir, ".claude");
         const agentsPath = path.join(rootDir, "AGENTS.md");
         const contents = {
-            [ruleTarget]: [
-                '<astp-block name="principles" required>',
-                "# Working agreement",
-                "",
-                "- Root cause.",
-                "</astp-block>",
-                "",
-            ].join("\n"),
+            [ruleTarget]: "# Working agreement\n\n- Root cause.\n",
         };
         manifest.bundles.agreement = {
             name: "agreement",
@@ -658,9 +624,7 @@ describe("E2E: install", () => {
         await executeInstall({ bundle: "agreement", platform: "claude-code", target: "project" });
 
         expect(await fs.readFile(path.join(rootDir, "skills/orchestrate/SKILL.md"), "utf8")).toContain("# SKILL");
-        expect(await fs.readFile(agentsPath, "utf8")).toBe(
-            '<principles>\n# Working agreement\n\n- Root cause.\n</principles>\n',
-        );
+        expect(await fs.readFile(agentsPath, "utf8")).toBe(contents[ruleTarget]);
         await expect(fs.stat(path.join(rootDir, ruleTarget))).rejects.toMatchObject({ code: "ENOENT" });
         let lock = await readLockFixture(rootDir);
         expect(Object.keys(lock.bundles.agreement.units)).toEqual(["AGENTS.md"]);
@@ -677,7 +641,6 @@ describe("E2E: install", () => {
         expect(JSON.parse(listed).units[0]).toMatchObject({
             path: "AGENTS.md",
             status: "installed",
-            blocks: [{ name: "principles", key: "AGENTS.md#principles", status: "selected" }],
         });
 
         await executeCheck({ platform: "claude-code", target: "project" });
@@ -689,7 +652,7 @@ describe("E2E: install", () => {
         await fs.appendFile(agentsPath, "\nMy project instructions.\n");
         await executeUpdate({ platform: "claude-code", target: "project" });
         const updated = await fs.readFile(agentsPath, "utf8");
-        expect(updated).toContain("- Fix root causes.");
+        expect(updated).toContain("- Root cause.");
         expect(updated).toContain("My project instructions.");
 
         await executeDelete({ bundle: "agreement", platform: "claude-code", target: "project" });

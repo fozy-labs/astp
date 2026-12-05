@@ -1,8 +1,9 @@
 import type { Bundle, ItemCategory, Manifest, Platform } from "@/types/index.js";
-import { ALL_PLATFORMS } from "@/types/index.js";
+import { ALL_PLATFORMS, bundleSupportsPlatform } from "@/types/index.js";
 
 import { assertSafeName, assertSafeRelativePath, foldPath, nullPrototype } from "./path-safety.js";
 import { isOsClutterName } from "./skill-tree.js";
+import type { TemplateUnit } from "./units.js";
 import { groupTemplateItems } from "./units.js";
 
 /** Supported manifest schema versions: major version → max supported minor version. */
@@ -110,7 +111,11 @@ export function validateManifest(
         validateBundle(key, value, version.major);
     }
 
-    return { ...obj, bundles: nullPrototype(bundles) } as Manifest;
+    const manifest = { ...obj, bundles: nullPrototype(bundles) } as Manifest;
+    for (const platform of ALL_PLATFORMS) {
+        validateEffectiveTargets(Object.values(manifest.bundles), platform);
+    }
+    return manifest;
 }
 
 function validateBundle(key: string, data: unknown, schemaMajor: number): void {
@@ -177,18 +182,48 @@ function validateBundle(key: string, data: unknown, schemaMajor: number): void {
     const what = (bundle.refs?.length ?? 0) > 0 ? "items and refs" : "items";
     assertNoCollisions(targets, `Invalid bundle '${key}': ${what}`);
 
-    for (const platform of ALL_PLATFORMS) {
-        const effectiveTargets = groupTemplateItems(bundle as unknown as Bundle, platform).flatMap((unit) =>
+    validatePlatforms(bundle.platforms, `Invalid bundle '${key}'`);
+}
+
+function validateEffectiveTargets(bundles: Bundle[], platform: Platform): void {
+    const owners = new Map<string, { bundle: string; unit: TemplateUnit; ownsPath: boolean }>();
+    for (const bundle of bundles) {
+        const units = groupTemplateItems(bundle, platform);
+        if (bundleSupportsPlatform(bundle, platform)) {
+            for (const unit of units) {
+                const segments = foldPath(unit.relativePath).split("/");
+                for (let length = 1; length <= segments.length; length++) {
+                    const prefix = segments.slice(0, length).join("/");
+                    const ownsPath = length === segments.length;
+                    const other = owners.get(prefix);
+                    if (other && (other.ownsPath || ownsPath)) {
+                        throw new Error(
+                            `Invalid manifest for platform '${platform}': ${describeUnit(other.bundle, other.unit)} and ${describeUnit(bundle.name, unit)} overlap`,
+                        );
+                    }
+                    if (!other) owners.set(prefix, { bundle: bundle.name, unit, ownsPath });
+                }
+            }
+        }
+
+        const effectiveTargets = units.flatMap((unit) =>
             unit.kind === "file"
                 ? [unit.item.target]
                 : unit.ref
                   ? [unit.relativePath]
                   : unit.items.map((item) => item.target),
         );
-        assertNoCollisions(effectiveTargets, `Invalid bundle '${key}': ${what} for platform '${platform}'`);
+        const what = bundle.refs?.length ? "items and refs" : "items";
+        assertNoCollisions(effectiveTargets, `Invalid bundle '${bundle.name}': ${what} for platform '${platform}'`);
     }
+}
 
-    validatePlatforms(bundle.platforms, `Invalid bundle '${key}'`);
+function describeUnit(bundle: string, unit: TemplateUnit): string {
+    const source =
+        unit.kind === "file"
+            ? unit.item.source
+            : (unit.ref?.source ?? unit.items.find((item) => item.target === `${unit.relativePath}/SKILL.md`)!.source);
+    return `${JSON.stringify(source)} (bundle '${bundle}', target ${JSON.stringify(unit.relativePath)})`;
 }
 
 function validateUnitMetadata(unit: Record<string, unknown>, at: string): void {
@@ -256,7 +291,7 @@ function validatePlatforms(value: unknown, at: string): void {
  * and Unicode normalization; a path also may not repeat or double as another path's folder.
  */
 function assertNoCollisions(paths: string[], what: string): void {
-    const seen = new Map<string, { path: string; file: boolean }>();
+    const seen = new Map<string, { path: string; full: string; file: boolean }>();
     for (const full of paths) {
         const segments = full.split("/");
         for (let length = 1; length <= segments.length; length++) {
@@ -265,9 +300,12 @@ function assertNoCollisions(paths: string[], what: string): void {
             const folded = foldPath(prefix);
             const other = seen.get(folded);
             if (other && (other.path !== prefix || other.file || file)) {
-                throw new Error(`${what} ${JSON.stringify(other.path)} and ${JSON.stringify(prefix)} collide`);
+                throw new Error(
+                    `${what} ${JSON.stringify(other.path)} and ${JSON.stringify(prefix)} collide` +
+                        ` (targets ${JSON.stringify(other.full)} and ${JSON.stringify(full)})`,
+                );
             }
-            seen.set(folded, { path: prefix, file });
+            seen.set(folded, { path: prefix, full, file });
         }
     }
 }

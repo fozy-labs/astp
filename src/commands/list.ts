@@ -8,7 +8,6 @@ import {
     groupTemplateItems,
     isOptionalRef,
     loadInstalled,
-    readUnitBlockFiles,
     readUnitDescription,
     resolveBundle,
     validateUnitTargets,
@@ -166,28 +165,6 @@ async function list(
                       : declined.has(unit.relativePath)
                         ? "declined"
                         : "new";
-                const lockUnit = installedState.lock.bundles[bundle.name]?.units[unit.relativePath];
-                const blocks = [...(await readUnitBlockFiles(tempDir, unit, platform))].flatMap(([fileTarget, file]) =>
-                    file.blocks.map((block) => {
-                        const key = `${fileTarget}#${block.name}`;
-                        const blockStatus =
-                            lockUnit?.blocks && key in lockUnit.blocks
-                                ? "selected"
-                                : lockUnit?.declinedBlocks?.includes(key)
-                                  ? "declined"
-                                  : "new";
-                        return {
-                            name: block.name,
-                            key,
-                            status: blockStatus,
-                            description: block.description,
-                            ...(block.useWhen ? { "use-when": block.useWhen } : {}),
-                            optional: block.optional,
-                            required: block.required,
-                            ...(block.labels ? { labels: block.labels } : {}),
-                        };
-                    }),
-                );
                 return {
                     name: path.posix.basename(unit.relativePath),
                     path: unit.relativePath,
@@ -196,7 +173,6 @@ async function list(
                     description,
                     ...(unit.optional !== undefined ? { optional: unit.optional } : {}),
                     ...(unit.labels ? { labels: unit.labels } : {}),
-                    ...(blocks.length > 0 ? { blocks } : {}),
                 };
             }),
         );
@@ -228,17 +204,6 @@ async function list(
                     unit.description,
                 );
                 lines.push(`${unit.name.padEnd(24)}${unit.status.padEnd(13)}${unitDesc}`);
-                for (const block of unit.blocks ?? []) {
-                    const blockDesc = formatListedDescription(
-                        [
-                            ...(block.required ? ["required"] : block.optional ? ["optional"] : []),
-                            ...(block.labels ?? []),
-                        ],
-                        block.description,
-                        block["use-when"],
-                    );
-                    lines.push(`${`  ${block.name}`.padEnd(24)}${block.status.padEnd(13)}${blockDesc}`);
-                }
             }
             process.stdout.write(`${lines.join("\n")}\n`);
         }
