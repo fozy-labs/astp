@@ -19,21 +19,21 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - `cli.ts` - commander entry, parses `--platform` / `--target`; no subcommand → wizard
   - `commands/` - one `execute*` per command: install, update, sync, check, delete, list, proxy
     - `sources.ts` - open each `--source` / lock source once per command, merge reports
-    - `blocks.ts` - resolve `--block` values and the blocks the install tree offers and pre-checks
   - `core/` - no UI; everything goes through `core/index.ts`
-    - `manifest.ts` - validate `templates/manifest.json`
+    - `manifest.ts` - validate `templates/manifest.json`, including no two units on the same or nested paths
     - `source.ts` - parse a `--source` / lock source, format it for `astp.lock`
+    - `git.ts` - resolve a Git source to the exact commit recorded in `astp.lock`
     - `fetcher.ts` - download a bundle dir into a temp dir
     - `installer.ts` - write an agent/rule file or a whole skill dir under the install root, path-traversal guard
     - `path-safety.ts` - shared path guards
-    - `blocks.ts` - pure `<astp-block>` parser and per-block merge; also used by `scripts/`
-    - `unit-blocks.ts` - read the block files of a downloaded unit
     - `units.ts` - group manifest items: one unit per skill dir, one per other file
+    - `unit-descriptions.ts` - read a downloaded unit's `description` for prompts and `list`
     - `skill-tree.ts` - skill dir hash over all its files
     - `frontmatter.ts` - read / strip legacy `astp-*` fields, `description`, content hash
     - `lock.ts` - read, validate and atomically write `astp.lock`
     - `sync.ts` - bring one bundle to a selection: remove, install, record
     - `version.ts` - installed state from the lock plus legacy units, compare with manifest
+    - `proxy.ts` - state, manifest and per-bundle sync of an `astp proxy` source
   - `types/` - `Manifest`, `Bundle`, `Platform`
     - `platform.ts` - bundle ↔ platform filter
     - `resolve-target.ts` - platform × project/user → root dir (`.claude`, `$CLAUDE_CONFIG_DIR` or `~/.claude`)
@@ -62,11 +62,12 @@ flowchart LR
 ```
 
 - By default the CLI reads templates from the `templates/v<N>` branch for the newest supported manifest schema major: a `templates/` change reaches users when that branch advances, not on npm release.
-- `astp.lock` in the install root is the whole install state: `kind`, `version`, `hash` per unit (a skill's hash covers every file in its dir; for block files, only frontmatter), `blocks`/`declinedBlocks`, `declined` per bundle. `install` and `update` skip modified or foreign units unless `--force`.
-- Files without blocks are byte-identical to templates; `astp-*` fields mark only legacy installs.
+- `astp.lock` in the install root is the whole install state: `kind`, `version`, `hash` per unit (a skill's hash covers every file in its dir), `declined` per bundle. `install` and `update` skip modified or foreign units unless `--force`.
+- Units installed with `<astp-block>` blocks before 0.6.0 keep `blocks`/`declinedBlocks`/`keptBlocks` in the lock as an opaque marker: unverifiable, so treated as modified, and `sync` skips them even with `--force`. Never parse or create these fields.
+- Installed files are byte-identical to templates; `astp-*` fields mark only legacy installs.
 - A manifest item's default `target` is its `source` minus the bundle prefix; optional `targets` overrides select the effective path per platform, and downloads lay files out by it.
-- Watch that changes to shipped templates come with a version bump for their bundle in `manifest.json`.
-- Claude Code is the only supported platform. A new platform needs `Platform`, `ALL_PLATFORMS`, `PLATFORM_ROOTS` (`resolve-target.ts`), block validation (`core/blocks.ts`) and UI labels (`ui/prompts.ts`).
+- Watch that changes to shipped templates come with a version bump for their bundle in `manifest.json`: one bump per release over the published version, not one per change on `develop`.
+- Claude Code is the only supported platform. A new platform needs `Platform`, `ALL_PLATFORMS` (`types/`), `PLATFORM_ROOTS` (`resolve-target.ts`) and UI labels (`ui/prompts.ts`).
 
 Commits follow Conventional Commits with scopes such as `templates`, `fozy-labs`, `markdown-craft`, `claude-code`; releases are `chore(release): vX.Y.Z` plus a `v*` tag.
-Consumer-visible CLI changes get an entry under `## [Unreleased]` in `docs/CHANGELOG.md`; the release commit turns that heading into the version.
+Consumer-visible CLI changes get an entry under `## [Unreleased]` in `docs/CHANGELOG.md`, template changes never do; the release commit turns that heading into the version.
