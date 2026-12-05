@@ -503,7 +503,7 @@
         },
         "agreement": {
             "name": "agreement",
-            "version": "4.0.0",
+            "version": "4.0.1",
             "description": "Working agreement rule, communication skill, and /retro, /git, /settup-git, /release and /settup-glossary commands — how the agent decides, asks, scopes changes, writes for the user, works with Git and the Git host, releases, establishes project vocabulary and reviews work",
             "use-when": "Any project or user setup that wants structured agent collaboration, Git and Git-host workflows, releases, project vocabulary and session retrospectives",
             "default": false,
