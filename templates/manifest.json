@@ -6,7 +6,7 @@
             "name": "astp",
             "version": "3.0.0",
             "description": "astp CLI skill — install, update and recommend astp bundles from an agent",
-            "use-when": "The user wants the agent to manage or recommend astp bundles, skills and blocks",
+            "use-when": "The user wants the agent to manage or recommend astp bundles, skills, agents and rules",
             "default": false,
             "platforms": [
                 "claude-code"

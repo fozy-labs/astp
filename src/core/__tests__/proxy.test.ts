@@ -4,7 +4,7 @@ import path from "node:path";
 
 import type { Bundle, Manifest } from "@/types/index.js";
 
-import { assertBundleBlocks, assertBundleSources } from "../installer.js";
+import { assertBundleSources } from "../installer.js";
 import { downloadProxyBundle, loadProxyState, syncProxyBundle } from "../proxy.js";
 import { resolveSource } from "../source.js";
 import { groupTemplateItems } from "../units.js";
@@ -35,7 +35,7 @@ function ruleBundle(version = "1.0.0"): Bundle {
 }
 
 async function writeUpstream(bundle: Bundle, files: Record<string, string>): Promise<void> {
-    const manifest: Manifest = { schemaVersion: "3.1", bundles: { core: bundle } };
+    const manifest: Manifest = { schemaVersion: "3.1", bundles: { [bundle.name]: bundle } };
     await fs.mkdir(upstreamDir, { recursive: true });
     await fs.writeFile(path.join(upstreamDir, "manifest.json"), JSON.stringify(manifest));
     for (const [file, content] of Object.entries(files)) {
@@ -45,17 +45,39 @@ async function writeUpstream(bundle: Bundle, files: Record<string, string>): Pro
     }
 }
 
+it("rejects a conflicting proxy bundle before writing its files or lock", async () => {
+    const core = ruleBundle();
+    await writeUpstream(core, { "core/rules/core.md": "Existing\n" });
+    await sync(core);
+    const lockPath = path.join(outputDir, "astp.lock");
+    const locked = await fs.readFile(lockPath, "utf8");
+    const published = await generated();
+    const extra: Bundle = {
+        ...core,
+        name: "extra",
+        items: [
+            {
+                category: "rule",
+                source: "extra/rules/extra.md",
+                target: "rules/extra.md",
+                targets: { "claude-code": "rules/core.md" },
+            },
+        ],
+    };
+    await writeUpstream(extra, { "extra/rules/extra.md": "Conflicting\n" });
+
+    await expect(sync(extra)).rejects.toThrow(/core\/rules\/core\.md.*extra\/rules\/extra\.md.*overlap/);
+    expect(await generated()).toEqual(published);
+    expect(await fs.readFile(lockPath, "utf8")).toBe(locked);
+    await expect(fs.access(path.join(outputDir, "extra"))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
 async function sync(bundle: Bundle, selected?: Set<string>, force = false, replaceBundle = false) {
     const source = await resolveSource(path.join(upstreamDir, "manifest.json"), rootDir);
     const units = groupTemplateItems(bundle);
     const { tempDir, units: downloaded } = await downloadProxyBundle(source, bundle, units);
     try {
         await assertBundleSources(
-            tempDir,
-            bundle.name,
-            downloaded.filter((unit) => unit.kind !== "skill" || unit.items.length > 0),
-        );
-        await assertBundleBlocks(
             tempDir,
             bundle.name,
             downloaded.filter((unit) => unit.kind !== "skill" || unit.items.length > 0),

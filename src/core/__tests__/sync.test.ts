@@ -18,9 +18,9 @@ vi.mock("../installer.js", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../installer.js")>();
     return {
         ...actual,
-        installFile: vi.fn(async (tempDir: string, item: TemplateItem, target: InstallTarget, content?: string) => {
+        installFile: vi.fn(async (tempDir: string, item: TemplateItem, target: InstallTarget) => {
             if (item.target === mocks.failOn) throw new Error("boom");
-            return actual.installFile(tempDir, item, target, content);
+            return actual.installFile(tempDir, item, target);
         }),
     };
 });
@@ -230,7 +230,7 @@ describe("syncBundle", () => {
         const result = await syncCore(installed, [agent("agents/a.md"), agent("agents/b.md")], {
             selected: new Set(["agents/a.md", "agents/b.md"]),
             declined: new Set(),
-            force: { units: new Set(["agents/a.md"]), blocks: new Set() },
+            force: new Set(["agents/a.md"]),
         });
 
         expect(await fs.readFile(path.join(rootDir, "agents/a.md"), "utf8")).toBe(A_V2);
@@ -306,7 +306,7 @@ describe("syncBundle", () => {
                 owner: { bundle: "other", path: "rules/r.md" },
             },
         ];
-        const forces: ForceScope[] = [true, { units: new Set(["rules/r.md"]), blocks: new Set<string>() }];
+        const forces: ForceScope[] = [true, new Set(["rules/r.md"])];
 
         for (const force of forces) {
             const result = await syncCore(installed, [rule("rules/r.md")], {
@@ -351,91 +351,6 @@ describe("syncBundle", () => {
         expect(result.installed).toEqual([]);
         await expect(fs.access(path.join(rootDir, "skills/X/sub"))).rejects.toMatchObject({ code: "ENOENT" });
         await expect(fs.access(path.join(rootDir, "skills/x/sub"))).rejects.toMatchObject({ code: "ENOENT" });
-    });
-
-    describe("untracked block file adoption", () => {
-        const TEMPLATE = [
-            '<astp-block name="principles" required>',
-            "# Working agreement",
-            "",
-            "- Root cause.",
-            "</astp-block>",
-            "",
-            '<astp-block name="decisions">',
-            "## Decisions",
-            "",
-            "- Ask when needed.",
-            "</astp-block>",
-            "",
-        ].join("\n");
-        const agentsRule = (): TemplateItem => ({
-            ...rule("rules/working-agreement.md"),
-            targets: { "claude-code": "AGENTS.md" },
-        });
-        const selectAgents = { selected: new Set(["AGENTS.md"]), declined: new Set<string>() };
-
-        it("adopts consumer text and preserves it on later template updates", async () => {
-            await writeFiles(rootDir, { "AGENTS.md": "# My instructions\n\nKeep this section.\n" });
-            await writeFiles(tempDir, { "AGENTS.md": TEMPLATE });
-
-            const first = await syncCore(await loadInstalled(rootDir), [agentsRule()], selectAgents);
-            expect(first.foreign).toEqual([]);
-            expect(first.installed.map((status) => status.targetPath)).toEqual(["AGENTS.md"]);
-            let content = await fs.readFile(path.join(rootDir, "AGENTS.md"), "utf8");
-            expect(content).toContain("Keep this section.");
-            expect(content).toContain("<principles>\n# Working agreement\n\n- Root cause.\n</principles>");
-            expect(content).toContain("<decisions>");
-
-            await writeFiles(tempDir, { "AGENTS.md": TEMPLATE.replace("- Root cause.", "- Fix root causes.") });
-            await syncCore(await loadInstalled(rootDir), [agentsRule()], selectAgents);
-            content = await fs.readFile(path.join(rootDir, "AGENTS.md"), "utf8");
-            expect(content).toContain("Keep this section.");
-            expect(content).toContain("- Fix root causes.");
-            expect(content).not.toContain("- Root cause.");
-            const lock = await readLock(rootDir);
-            expect(lock.bundles.core!.units["AGENTS.md"]?.blocks).toEqual({
-                "AGENTS.md#principles": expect.any(String),
-                "AGENTS.md#decisions": expect.any(String),
-            });
-        });
-
-        it("keeps a conflicting existing region and inserts selected missing regions", async () => {
-            await writeFiles(rootDir, {
-                "AGENTS.md": "# My instructions\n\n<principles>\nMy own principles.\n</principles>\n",
-            });
-            await writeFiles(tempDir, { "AGENTS.md": TEMPLATE });
-
-            const result = await syncCore(await loadInstalled(rootDir), [agentsRule()], selectAgents);
-            expect(result.foreignBlocks).toEqual(["AGENTS.md#principles"]);
-            const content = await fs.readFile(path.join(rootDir, "AGENTS.md"), "utf8");
-            expect(content).toContain("My own principles.");
-            expect(content).not.toContain("- Root cause.");
-            expect(content).toContain("<decisions>");
-            const lock = await readLock(rootDir);
-            expect(lock.bundles.core!.units["AGENTS.md"]?.declinedBlocks).toContain("AGENTS.md#principles");
-        });
-
-        it.each([
-            ["different frontmatter", "---\ncustom: value\n---\n\nMy rules.\n"],
-            ["malformed regions", "<principles>\nUnclosed region.\n"],
-        ])("declines an unsafe untracked file: %s", async (_label, existing) => {
-            await writeFiles(rootDir, { "AGENTS.md": existing });
-            await writeFiles(tempDir, { "AGENTS.md": TEMPLATE });
-
-            const result = await syncCore(await loadInstalled(rootDir), [agentsRule()], selectAgents);
-            expect(result.foreign.map((status) => status.targetPath)).toEqual(["AGENTS.md"]);
-            expect(await fs.readFile(path.join(rootDir, "AGENTS.md"), "utf8")).toBe(existing);
-        });
-
-        it("keeps whole-file overwrite semantics for --force", async () => {
-            await writeFiles(rootDir, { "AGENTS.md": "# My instructions\n" });
-            await writeFiles(tempDir, { "AGENTS.md": TEMPLATE });
-
-            await syncCore(await loadInstalled(rootDir), [agentsRule()], { ...selectAgents, force: true });
-            const content = await fs.readFile(path.join(rootDir, "AGENTS.md"), "utf8");
-            expect(content).not.toContain("# My instructions");
-            expect(content).toContain("<principles>");
-        });
     });
 
     describe("external skill ref metadata", () => {
@@ -491,29 +406,6 @@ describe("syncBundle", () => {
 
         it("persists ref metadata when adopting equal plain content", async () => {
             await writeFiles(rootDir, { [`${REF_PATH}/SKILL.md`]: A_V1 });
-            await writeFiles(tempDir, { [`${REF_PATH}/SKILL.md`]: A_V1 });
-
-            await syncReferenced(await loadInstalled(rootDir));
-
-            await expectPersistedRef();
-        });
-
-        it("persists ref metadata when adopting equal block content", async () => {
-            await writeFiles(rootDir, { [`${REF_PATH}/SKILL.md`]: "<body>\nExternal\n</body>\n" });
-            await writeFiles(tempDir, {
-                [`${REF_PATH}/SKILL.md`]: '<astp-block name="body" required>\nExternal\n</astp-block>\n',
-            });
-
-            await syncReferenced(await loadInstalled(rootDir));
-
-            await expectPersistedRef();
-        });
-
-        it("persists ref metadata when a block skill becomes plain", async () => {
-            await writeFiles(tempDir, {
-                [`${REF_PATH}/SKILL.md`]: '<astp-block name="body" required>\nExternal\n</astp-block>\n',
-            });
-            await syncReferenced(await loadInstalled(rootDir));
             await writeFiles(tempDir, { [`${REF_PATH}/SKILL.md`]: A_V1 });
 
             await syncReferenced(await loadInstalled(rootDir));

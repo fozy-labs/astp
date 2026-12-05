@@ -29,7 +29,7 @@ astp install fozy-labs --target project
 | Command | Description |
 |---------|-------------|
 | `astp` | Launch interactive wizard |
-| `astp install [bundle] [--source <spec>] [--skill <name>] [--block <name>] [--force]` | Install a bundle or selected units to the selected target |
+| `astp install [bundle] [--source <spec>] [--skill <name>] [--force]` | Install a bundle or selected units to the selected target |
 | `astp update [--force]` | Update installed files to latest versions |
 | `astp sync [--force]` | Restore files from the commits and selections in `astp.lock` without changing it |
 | `astp check` | Check for updates and bundles out of sync with the manifest |
@@ -45,7 +45,7 @@ Agent-install commands accept `--platform <claude-code>` and `--target <project|
 
 ### Sources
 
-By default bundles come from the `templates/v<N>` branch of `gh:fozy-labs/astp`, where `N` is the newest manifest schema major supported by the CLI (currently `gh:fozy-labs/astp#templates/v3`). `--source <spec>` reads exactly the specified manifest and ref; `astp.lock` records each bundle's source, and `update` and `check` use it. A bundle switches source only when `--source` is passed again. In schema 2, the lock also records the exact Git commit of the bundle and each external ref: reinstall and `sync` reuse those commits, while `update` advances them. Run `astp update` once to migrate older locks before using `sync` with Git sources.
+By default bundles come from the `templates/v<N>` branch of `gh:fozy-labs/astp`, where `N` is the newest manifest schema major supported by the CLI (currently `gh:fozy-labs/astp#templates/v3`). `--source <spec>` reads exactly the specified manifest and ref; `astp.lock` records each bundle's source, and `update` and `check` use it. A bundle switches source only when `--source` is passed again. In schema 2, the lock also records the exact Git commit of the bundle and each external ref: reinstall and `sync` reuse those commits, while `update` advances them. A forced reinstall of an [unverifiable unit](#sync) uses the current source. Run `astp update` once to migrate older locks before using `sync` with Git sources.
 
 | `--source` | Reads |
 |------------|-------|
@@ -63,10 +63,10 @@ A manifest can also declare bundle `refs`: giget sources of external skill direc
 ### install
 
 ```bash
-astp install [bundle] [--source <spec>] [--skill <name>]... [--block <name>]... [--force] [--platform <claude-code>] [--target <project|user>]
+astp install [bundle] [--source <spec>] [--skill <name>]... [--force] [--platform <claude-code>] [--target <project|user>]
 ```
 
-Install template bundles. Locally modified or unmanaged files and skills are skipped by default (unmanaged ones are recorded as declined). For a template with `<astp-block>` regions, an existing regular file with matching frontmatter is adopted instead: missing selected blocks are added, identical blocks are tracked, conflicting blocks are declined, and text outside blocks is preserved. Use `--force` to overwrite files instead. Repeat `--skill` to add units by name or path, and `--block` to add blocks by name or by the `key` from `list --json`, installing the block's unit if needed; both keep the declined units and blocks, and scope `--force` to the named units and blocks. Without them, a non-interactive `install <bundle>` installs every non-optional unit, clears declined non-optional units, and re-selects every non-optional block. In a terminal, `install` asks to confirm; without `--skill` or `--block` it first opens a tree of bundles, units and blocks, listing every bundle when no name is given. Bundles that don't support the requested platform are rejected with a clear error.
+Install template bundles. Locally modified or unmanaged files and skills are skipped by default; unmanaged ones are recorded as declined. Use `--force` to overwrite them. Repeat `--skill` to add units by name or path while preserving other declines and limiting `--force` to the named units. Without `--skill`, a non-interactive `install <bundle>` selects every non-optional unit, clearing earlier declines for those units. In a terminal, `install` asks to confirm; without `--skill` it first shows a tree of bundles and units. Bundles must support the requested platform.
 
 ### update
 
@@ -74,7 +74,7 @@ Install template bundles. Locally modified or unmanaged files and skills are ski
 astp update [--force] [--platform <claude-code>] [--target <project|user>]
 ```
 
-Update installed units to the latest version from each bundle's source in `astp.lock`. A non-interactive update also installs new non-optional units and keeps declined ones. Units and blocks dropped upstream are removed; modified ones are left in place and no longer tracked in `astp.lock`, unless `--force` is passed. Modified legacy units are kept unless `--force` is passed. In a terminal, it first asks which new units and blocks to install.
+Update installed units to the latest version from each bundle's source in `astp.lock`. A non-interactive update also installs new non-optional units and keeps declined ones. Units dropped from an available bundle are removed; modified ones are left in place and no longer tracked unless `--force` is passed. If the bundle itself is gone, `update` reports it and leaves it in place. In a terminal, `update` first asks which new units to install.
 
 ### sync
 
@@ -82,7 +82,9 @@ Update installed units to the latest version from each bundle's source in `astp.
 astp sync [--force] [--platform <claude-code>] [--target <project|user>]
 ```
 
-Restore the locked units and block selections without resolving new versions or writing `astp.lock`. Git bundles and external refs are downloaded at their locked commits. Locally modified files are skipped unless `--force` is passed. Local directories and other unlocked sources must still match the locked unit versions and hashes; if they have moved, run `astp update` first.
+Restore locked units without resolving new versions or writing `astp.lock`. Git bundles and external refs are downloaded at their locked commits. Locally modified files are skipped unless `--force` is passed. Local directories and other unlocked sources must still match the locked unit versions and hashes; if they have moved, run `astp update` first.
+
+Units with legacy partial hashes are treated as locally modified. `sync` skips them even with `--force`. For bundles still in the manifest, `astp update --force` replaces those units or deletes those removed from their bundle.
 
 ### check
 
@@ -106,7 +108,7 @@ Remove the files of an installed bundle. Repeat `--skill` to select units by nam
 astp list [bundle] [--source <spec>] [--json] [--platform <claude-code>] [--target <project|user>]
 ```
 
-List bundles and installed unit state. Add a bundle name for per-unit status, optional/label tags and descriptions, with each unit's blocks, their status, tags and descriptions; `use-when` on bundles and blocks is included in both text and `--json` output (`optional` and `labels` on units when set; `name`, `key`, `status`, `description`, `optional`, `required`, and `use-when` and `labels` when set on blocks).
+List bundles and installed unit state. Add a bundle name for per-unit status, optional/label tags and descriptions. Bundle summaries include `use-when` when set, in both text and `--json` output.
 
 ### proxy
 
@@ -118,7 +120,7 @@ astp proxy check [--output <dir>]
 astp proxy delete [bundle] [--skill <name>]... [--force] [--output <dir>]
 ```
 
-Proxy creates an editable astp source in `./templates` by default, including its `manifest.json` and `astp.lock`. Regular templates are copied to `<bundle>/<target>` without rendering blocks or selecting a platform. Remote refs stay lazy and are not downloaded until a downstream install selects them; local-path refs are copied and converted to regular items so the generated source also works when published. Local edits and changed ref definitions are protected without `--force`.
+Proxy creates an editable astp source in `./templates` by default, including its `manifest.json` and `astp.lock`. Regular templates are copied to `<bundle>/<target>` without selecting a platform. Remote refs stay lazy and are not downloaded until a downstream install selects them; local-path refs are copied and converted to regular items so the generated source also works when published. Local edits and changed ref definitions are protected without `--force`.
 
 Published bundle versions start at the upstream version and then advance independently: additions are minor, removals are major, and content or metadata changes are patch updates. `proxy check` writes nothing. Deleting the last bundle removes the generated manifest and lock.
 
@@ -134,7 +136,7 @@ See the [proxy design](docs/proxy-mode.md) for the state and synchronization rul
 
 | Bundle | Contents | Description | Default |
 |--------|----------|-------------|---------|
-| `astp` | 1 skill | astp CLI skill — install, update and fill astp bundles from an agent | No |
+| `astp` | 1 skill | astp CLI skill — install, update and recommend astp bundles from an agent | No |
 | `fozy-labs` | 4 skills | Fozy Labs stack skills (DI, FSD, rx-api, signals) | No |
 | `docs` | 2 skills | Markdown, Mermaid and Mermaid-authored statechart rules for agent-written documents and schemas | No |
 | `thinking` | 4 skills | Experimental reasoning skills — design decision derivation, analysis, software architecture, and testing | No |
@@ -142,7 +144,7 @@ See the [proxy design](docs/proxy-mode.md) for the state and synchronization rul
 | `agreement` | 7 skills | Communication skill and /settup-working-agreement, /retro, /git, /settup-git, /settup-release and /settup-glossary commands — how the agent decides, asks, scopes changes, writes for the user, works with Git and the Git host, releases, establishes project vocabulary and reviews work | No |
 | `web` | 1 external skill | Modern web platform guidance — browser APIs, CSS, performance, accessibility and responsible fallbacks | No |
 
-- **astp** ships the `astp` skill (`/astp`): how an agent runs the CLI without prompts, answers questions and recommends bundles, units and blocks for a project (`/astp ask`), and asks before `--force`.
+- **astp** ships the `astp` skill (`/astp`): how an agent runs the CLI without prompts, answers questions and recommends bundles and units for a project (`/astp ask`), and asks before `--force`.
 - **fozy-labs** ships four skills covering the `@fozy-labs` stack — `simplest-di`, Feature-Sliced Design v2.1, `rx-toolkit` server state, and `rx-toolkit` signals. All four use progressive disclosure: a short `SKILL.md` plus `references/*.md` loaded only when the situation calls for them. It installs under `.claude/skills/`.
 - **thinking** ships `design-derivation` — a gated procedure for deriving visual and interface decisions (frame, value, scenario → charge and sign → surface and accuracy) instead of picking a remembered look, with no styles, palettes, or component recipes — plus three optional skills: `analysis` (checking claims, metrics, options and causes), `software-architecture` (module boundaries, dependency direction, and invariants), and `testing` (test boundaries, data-driven and generative tests, and merge-gate suites). All four load their `references/*.md` on demand.
 - **docs** ships two skills. `markdown-craft` carries stack-agnostic rules for the Markdown an agent writes: one home per fact, one reader per document, diagram-first flows, and link hygiene, with references loaded on demand for Mermaid diagrams and for writing or reviewing a specification. `statechart-craft` covers the other kind of Mermaid an agent writes — a `.mmd` statechart schema: the `stateDiagram-v2` subset, the `%% @…` directives, the `statechart-convert` CLI and the typed file it emits, with references for the live visualizer and for the `toMermaid()` round trip.
@@ -196,7 +198,7 @@ astp install fozy-labs --platform claude-code --target project
 
 ## How it works
 
-`astp` fetches template files from the [`fozy-labs/astp`](https://github.com/fozy-labs/astp) GitHub repository using [giget](https://github.com/unjs/giget). A `manifest.json` file in the repository defines available bundles, their versions, and file mappings. Install state lives in `astp.lock`; commit it in projects. Installed files without blocks are byte-identical to their templates.
+`astp` fetches template files from the [`fozy-labs/astp`](https://github.com/fozy-labs/astp) GitHub repository using [giget](https://github.com/unjs/giget). A `manifest.json` file in the repository defines available bundles, their versions, and file mappings. Install state lives in `astp.lock`; commit it in projects. Files are installed byte-for-byte from their templates.
 
 ### Upgrading from 0.3.x
 

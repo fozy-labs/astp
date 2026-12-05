@@ -27,6 +27,12 @@ export function foldPath(value: string): string {
     return value.normalize("NFC").toUpperCase().toLowerCase();
 }
 
+export function pathsOverlap(left: string, right: string): boolean {
+    const a = foldPath(left);
+    const b = foldPath(right);
+    return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+}
+
 /** Copies a record keyed by untrusted names onto a null prototype, so keys like `constructor` or `__proto__` stay plain data. */
 export function nullPrototype<T>(record: Readonly<Record<string, T>> = {}): Record<string, T> {
     return Object.assign(Object.create(null) as Record<string, T>, record);

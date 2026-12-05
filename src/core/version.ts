@@ -14,10 +14,9 @@ import type {
     UpdateReport,
 } from "@/types/index.js";
 
-import { frontmatterHash, installedBlockHash, parseInstalledBlocks } from "./blocks.js";
 import { computeHash, extractAstpMetadata, stripAstpFields } from "./frontmatter.js";
 import type { Lock, LockUnit } from "./lock.js";
-import { readLock } from "./lock.js";
+import { isLegacyBlockUnit, legacyBlockOverlapFinder, readLock } from "./lock.js";
 import { computeSkillTreeHash, listSkillTree } from "./skill-tree.js";
 import { groupTemplateItems } from "./units.js";
 
@@ -30,21 +29,23 @@ interface TaggedMarkdown {
 
 export async function loadInstalled(rootDir: string): Promise<{ lock: Lock; bundles: InstalledBundle[] }> {
     const lock = await readLock(rootDir);
+    const findLegacyBlockOverlap = legacyBlockOverlapFinder(lock);
     const bundles = new Map<string, InstalledBundle>();
 
     for (const [bundleName, bundle] of Object.entries(lock.bundles)) {
         const units = await Promise.all(
-            Object.entries(bundle.units).map(async ([relativePath, unit]): Promise<InstalledUnit> => {
-                const { state, blocks } = await getLockUnitState(rootDir, relativePath, unit);
-                return {
+            Object.entries(bundle.units).map(
+                async ([relativePath, unit]): Promise<InstalledUnit> => ({
                     kind: unit.kind,
                     relativePath,
                     version: unit.version,
                     origin: "lock",
-                    state,
-                    ...(blocks ? { blocks } : {}),
-                };
-            }),
+                    state:
+                        isLegacyBlockUnit(unit) || findLegacyBlockOverlap(bundleName, relativePath)
+                            ? "modified"
+                            : await getLockUnitState(rootDir, relativePath, unit),
+                }),
+            ),
         );
         bundles.set(bundleName, {
             bundleName,
@@ -101,9 +102,7 @@ export function compareVersions(installed: InstalledBundle[], manifest: Manifest
 
         const units = classifyUnits(bundle, manifestBundle, platform);
         const cmp = bundle.units.length === 0 ? 0 : compareSemver(bundle.version, manifestBundle.version);
-        const diverged =
-            units.some((unit) => ["missing", "new", "removed"].includes(unit.state)) ||
-            bundle.units.some((unit) => unit.blocks?.missing);
+        const diverged = units.some((unit) => ["missing", "new", "removed"].includes(unit.state));
         const cleanLegacy = bundle.units.some(
             (unit) =>
                 unit.origin === "legacy" &&
@@ -183,96 +182,22 @@ async function getLockUnitState(
     rootDir: string,
     relativePath: string,
     unit: LockUnit,
-): Promise<{ state: InstalledUnit["state"]; blocks?: InstalledUnit["blocks"] }> {
+): Promise<InstalledUnit["state"]> {
     const unitPath = path.join(rootDir, relativePath);
     let stat;
     try {
         stat = await fs.lstat(unitPath);
     } catch (error) {
-        if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return { state: "missing" };
+        if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return "missing";
         throw error;
     }
     if ((unit.kind === "file" && !stat.isFile()) || (unit.kind === "skill" && !stat.isDirectory())) {
-        return { state: "modified" };
+        return "modified";
     }
 
-    const blockKeys = Object.keys(unit.blocks ?? {}).concat(unit.declinedBlocks ?? []);
-    if (blockKeys.length === 0) {
-        const hash =
-            unit.kind === "file"
-                ? computeHash(await fs.readFile(unitPath, "utf8"))
-                : await computeSkillTreeHash(unitPath);
-        return { state: hash === unit.hash ? "unmodified" : "modified" };
-    }
-
-    // Unit with blocks: the hash covers frontmatter only; blocks are verified individually.
-    const blockFiles = [...new Set(blockKeys.map((key) => key.slice(0, key.lastIndexOf("#"))))];
-    const blockInfo = { missing: false, dirty: false, parseFailed: false, edited: [] as string[] };
-    let modified = false;
-
-    if (unit.kind === "file") {
-        const content = await fs.readFile(unitPath, "utf8");
-        modified = frontmatterHash(content) !== unit.hash;
-        inspectBlockFile(content, relativePath, unit.blocks ?? {}, blockInfo);
-        if (blockInfo.parseFailed) modified = true;
-    } else {
-        const relativeBlockFiles = new Set(
-            blockFiles
-                .filter((file) => file.startsWith(`${relativePath}/`))
-                .map((file) => file.slice(relativePath.length + 1)),
-        );
-        modified = (await computeSkillTreeHash(unitPath, { blockFiles: relativeBlockFiles })) !== unit.hash;
-        for (const file of relativeBlockFiles) {
-            let content: string | null = null;
-            try {
-                content = await fs.readFile(path.join(unitPath, file), "utf8");
-            } catch (error) {
-                if (!["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
-            }
-            if (content === null) {
-                modified = true;
-                continue;
-            }
-            const fileTarget = `${relativePath}/${file}`;
-            inspectBlockFile(content, fileTarget, unit.blocks ?? {}, blockInfo);
-            if (blockInfo.parseFailed) modified = true;
-        }
-    }
-
-    return {
-        state: modified ? "modified" : "unmodified",
-        blocks: { missing: blockInfo.missing, dirty: blockInfo.dirty, edited: blockInfo.edited.sort() },
-    };
-}
-
-function inspectBlockFile(
-    content: string,
-    fileTarget: string,
-    lockBlocks: Record<string, string>,
-    info: { missing: boolean; dirty: boolean; parseFailed: boolean; edited: string[] },
-): void {
-    const names = Object.keys(lockBlocks)
-        .filter((key) => key.startsWith(`${fileTarget}#`))
-        .map((key) => key.slice(fileTarget.length + 1));
-    const parsed = parseInstalledBlocks(content, names);
-    if (!parsed) {
-        info.parseFailed = true;
-        info.missing = true;
-        return;
-    }
-    for (const name of names) {
-        const region = parsed.blocks.get(name);
-        if (!region) {
-            info.missing = true;
-            continue;
-        }
-        if (installedBlockHash(region, parsed) !== lockBlocks[`${fileTarget}#${name}`]) {
-            info.dirty = true;
-            info.edited.push(`${fileTarget}#${name}`);
-        }
-    }
-    if (parsed.outsideText.trim() !== "") info.dirty = true;
-    if (parsed.setup?.edited) info.dirty = true;
+    const hash =
+        unit.kind === "file" ? computeHash(await fs.readFile(unitPath, "utf8")) : await computeSkillTreeHash(unitPath);
+    return hash === unit.hash ? "unmodified" : "modified";
 }
 
 const LEGACY_FILE_DIRS = ["agents", "rules"];

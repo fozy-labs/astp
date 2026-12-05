@@ -9,7 +9,6 @@ export {
     outro,
     requireTerminal,
     selectAction,
-    selectBlocks,
     selectBundleItems,
     selectInstalledBundles,
     selectNewUnits,
@@ -19,10 +18,8 @@ export {
     showSuccess,
     showUpdateReport,
     spinner,
-    warnBlockConflicts,
-    warnKeptBlocks,
     warnKeptRemoved,
     warnLegacyModified,
     warnModified,
 } from "./prompts.js";
-export type { BlockOption, BundleChoice, BundleEntry } from "./prompts.js";
+export type { BundleEntry } from "./prompts.js";

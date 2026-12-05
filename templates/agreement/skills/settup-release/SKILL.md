@@ -67,7 +67,7 @@ Write each skill in the harness's skill format:
 - the user's request passed in through the harness's arguments placeholder;
 - the approved procedure or checklist.
 
-Fit the project's language and style. An earlier `skills/release/SKILL.md` is already a release skill: update, rename or split it as approved, and drop its `<astp-block>` tags, since astp no longer manages it.
+Fit the project's language and style. An agreement 2.x `skills/release/` may remain after `astp update`, no longer tracked; update, rename or split it as approved.
 
 ## Verify
 

@@ -81,7 +81,7 @@ export async function executeDelete(options: DeleteOptions): Promise<void> {
         }
         try {
             for (const unit of bundle.units) {
-                if ((unit.state === "modified" || unit.blocks?.dirty) && !options.force) {
+                if (unit.state === "modified" && !options.force) {
                     kept.push(toStatus(unit));
                     continue;
                 }

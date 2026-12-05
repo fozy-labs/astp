@@ -4,8 +4,8 @@ agreement 3.0.0 removed the `tracker` skill, `/git guard` and the `Project overr
 
 ## What astp leaves behind
 
-- `skills/tracker/`: `astp update` removes it when unchanged; once its blocks were filled, astp leaves it in place, no longer managed.
-- `skills/git/SKILL.md` with a filled `<project_overrides>` section: `astp update` skips it as locally changed, so the old `/git` stays installed.
+- `skills/tracker/`, `skills/release/` and `rules/working-agreement.md`: after `astp update` old copies may remain, no longer tracked; `astp update --force` deletes tracked ones.
+- `skills/git/SKILL.md`: `astp update` may keep the old `/git` as locally changed; `astp update --force` replaces it.
 - A guard installed by `/git guard` keeps working; a hook script from it only names `/git guard` in its prompt.
 
 ## Move

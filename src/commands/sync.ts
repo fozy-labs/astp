@@ -1,20 +1,17 @@
 import fs from "node:fs/promises";
-import path from "node:path";
 
 import {
-    assertBundleBlocks,
     assertBundleSources,
-    blockHash,
     computeTemplateUnitHash,
     downloadBundle,
     groupTemplateItems,
+    isLegacyBlockUnit,
+    legacyBlockOverlapFinder,
     loadInstalled,
-    ownTemplateContent,
-    readUnitBlockFiles,
     syncBundle,
     validateUnitTargets,
 } from "@/core/index.js";
-import type { BlockSelections, LockBundle, LockUnit, RevisionOptions, UnitBlockFile } from "@/core/index.js";
+import type { LockBundle, RevisionOptions } from "@/core/index.js";
 import type { TemplateUnit } from "@/core/units.js";
 import type { Bundle, FileStatus, InstalledBundle, InstallTargetType, Platform } from "@/types/index.js";
 import { resolveTarget } from "@/types/index.js";
@@ -49,12 +46,42 @@ export async function executeSync(options: SyncOptions): Promise<void> {
         return;
     }
 
+    const unverifiable: string[] = [];
+    const overlapping: string[] = [];
+    const findLegacyBlockOverlap = legacyBlockOverlapFinder(installedState.lock);
+    const restorablePaths = new Map<string, Set<string>>();
+    const restorable = bundles.filter(({ bundleName }) => {
+        const entries = Object.entries(installedState.lock.bundles[bundleName]!.units);
+        const selected = new Set<string>();
+        for (const [unitPath, unit] of entries) {
+            if (isLegacyBlockUnit(unit)) {
+                unverifiable.push(`  • ${bundleName}/${unitPath}`);
+                continue;
+            }
+            const overlap = findLegacyBlockOverlap(bundleName, unitPath);
+            if (overlap) overlapping.push(`  • ${bundleName}/${unitPath} overlaps ${overlap}`);
+            else selected.add(unitPath);
+        }
+        restorablePaths.set(bundleName, selected);
+        return entries.length === 0 || selected.size > 0;
+    });
+    if (unverifiable.length > 0) {
+        showInfo(
+            `Legacy block units cannot be restored by sync, even with --force — skipped:\n${unverifiable.join("\n")}\n` +
+                `For bundles still in the manifest, run \`astp update --force --platform ${target.platform} --target ${target.type}\` to replace these units or delete those removed from their bundle.`,
+        );
+    }
+    if (overlapping.length > 0) {
+        showInfo(`Locked units overlapping legacy block units — skipped:\n${overlapping.join("\n")}`);
+    }
+    if (restorable.length === 0) return;
+
     const s = spinner();
     const sources = new Sources(target);
     const tempDirs: string[] = [];
     try {
         s.start("Fetching locked sources...");
-        const opened = await sources.openInstalled(bundles, installedState.lock, { locked: true });
+        const opened = await sources.openInstalled(restorable, installedState.lock, { locked: true });
         s.stop("Locked sources fetched.");
         sources.warnIfNewer();
 
@@ -67,20 +94,18 @@ export async function executeSync(options: SyncOptions): Promise<void> {
             units: TemplateUnit[];
             selected: Set<string>;
             declined: Set<string>;
-            blockSelections: BlockSelections;
         }> = [];
         const mixedVersion: Array<{ bundle: string; unit: string; version: string; sourceVersion: string }> = [];
-        for (const installed of bundles) {
+        for (const installed of restorable) {
             const bundleName = installed.bundleName;
             const lockBundle = installedState.lock.bundles[bundleName]!;
             const source = opened.get(bundleName)!;
             const bundle = source.manifest.bundles[bundleName];
             if (!bundle) throw new Error(`Bundle '${bundleName}' is missing from its locked source '${source.spec}'`);
             const units = groupTemplateItems(bundle, platform);
-            validateUnitTargets(target.rootDir, units);
-            const selected = new Set(Object.keys(lockBundle.units));
+            const selected = new Set<string>();
             const lockedVersions = new Set(Object.values(lockBundle.units).map((unit) => unit.version));
-            for (const unitPath of selected) {
+            for (const unitPath of restorablePaths.get(bundleName)!) {
                 const lockUnit = lockBundle.units[unitPath]!;
                 if (lockedVersions.size > 1 && lockUnit.version !== bundle.version) {
                     mixedVersion.push({
@@ -89,16 +114,16 @@ export async function executeSync(options: SyncOptions): Promise<void> {
                         version: lockUnit.version,
                         sourceVersion: bundle.version,
                     });
-                    selected.delete(unitPath);
+                    continue;
                 }
-            }
-            for (const unitPath of selected) {
                 if (!units.some((unit) => unit.relativePath === unitPath)) {
                     throw new Error(`Locked unit '${bundleName}/${unitPath}' is missing from its locked manifest`);
                 }
+                selected.add(unitPath);
             }
 
             const downloadUnits = units.filter((unit) => selected.has(unit.relativePath));
+            validateUnitTargets(target.rootDir, downloadUnits);
             s.start(`Downloading ${bundleName}...`);
             const tempDir = await downloadBundle(
                 source.source,
@@ -109,43 +134,17 @@ export async function executeSync(options: SyncOptions): Promise<void> {
             );
             tempDirs.push(tempDir);
             await assertBundleSources(tempDir, bundleName, downloadUnits);
-            await assertBundleBlocks(tempDir, bundleName, downloadUnits);
             s.stop(`Downloaded ${bundleName}.`);
 
-            const blockSelections: BlockSelections = new Map();
             for (const unit of downloadUnits) {
                 const lockUnit = lockBundle.units[unit.relativePath]!;
-                const blockFiles = await readUnitBlockFiles(tempDir, unit, platform);
-                const blockTargets = new Set(blockFiles.keys());
-                const hash = await computeTemplateUnitHash(tempDir, unit, {
-                    blockFiles:
-                        unit.kind === "skill"
-                            ? new Set([...blockTargets].map((target) => path.posix.relative(unit.relativePath, target)))
-                            : blockTargets,
-                });
                 if (
                     lockUnit.version !== bundle.version ||
-                    hash !== lockUnit.hash ||
-                    !lockedBlocksMatch(
-                        lockUnit,
-                        blockFiles,
-                        installed.units.find((installedUnit) => installedUnit.relativePath === unit.relativePath)
-                            ?.blocks?.edited ?? [],
-                    )
+                    (await computeTemplateUnitHash(tempDir, unit)) !== lockUnit.hash
                 ) {
                     throw new Error(
                         `Locked unit '${bundleName}/${unit.relativePath}' does not match its source; run astp update before sync`,
                     );
-                }
-                for (const [fileTarget] of blockFiles) {
-                    blockSelections.set(fileTarget, {
-                        selected: blockNames(lockUnit.blocks, fileTarget),
-                        declined: new Set(
-                            (lockUnit.declinedBlocks ?? [])
-                                .filter((key) => key.startsWith(`${fileTarget}#`))
-                                .map((key) => key.slice(fileTarget.length + 1)),
-                        ),
-                    });
                 }
             }
             plans.push({
@@ -160,7 +159,6 @@ export async function executeSync(options: SyncOptions): Promise<void> {
                 units,
                 selected,
                 declined: new Set(lockBundle.declined),
-                blockSelections,
             });
         }
         if (mixedVersion.length > 0) warnMixedVersion(mixedVersion);
@@ -182,15 +180,12 @@ export async function executeSync(options: SyncOptions): Promise<void> {
                 units: plan.units,
                 selected: plan.selected,
                 declined: plan.declined,
-                blockSelections: plan.blockSelections,
                 force: options.force ?? false,
             });
             installedStatuses.push(...result.installed);
             skipped.push(...result.skipped);
             foreign.push(...result.foreign);
-            if (result.foreign.length > 0 || result.foreignBlocks.length > 0) {
-                warnForeign(plan.bundleName, result.foreign, result.foreignBlocks, target);
-            }
+            if (result.foreign.length > 0) warnForeign(plan.bundleName, result.foreign, target);
             s.stop(`Synced ${plan.bundleName}.`);
         }
         if (skipped.length > 0) {
@@ -213,44 +208,4 @@ function syncRefRevisions(lockBundle: LockBundle, units: TemplateUnit[]): Readon
         }
     }
     return revisions;
-}
-
-function lockedBlocksMatch(
-    lockUnit: LockUnit,
-    blockFiles: Map<string, UnitBlockFile>,
-    editedBlocks: readonly string[],
-): boolean {
-    const selected = new Set(Object.keys(lockUnit.blocks ?? {}));
-    const recordedKept = new Set(lockUnit.keptBlocks ?? []);
-    const kept = new Set(editedBlocks.filter((key) => recordedKept.has(key)));
-    for (const [fileTarget, file] of blockFiles) {
-        for (const block of [...file.blocks].reverse()) {
-            const key = `${fileTarget}#${block.name}`;
-            const parentKey = block.parent ? `${fileTarget}#${block.parent}` : undefined;
-            if (kept.has(key) && parentKey && recordedKept.has(parentKey)) kept.add(parentKey);
-        }
-    }
-    for (const [key, hash] of Object.entries(lockUnit.blocks ?? {})) {
-        const separator = key.lastIndexOf("#");
-        const file = blockFiles.get(key.slice(0, separator));
-        const block = file?.blocks.find((candidate) => candidate.name === key.slice(separator + 1));
-        if (!block || (!kept.has(key) && blockHash(ownTemplateContent(block)) !== hash)) return false;
-    }
-    for (const [fileTarget, file] of blockFiles) {
-        for (const block of file.blocks) {
-            const key = `${fileTarget}#${block.name}`;
-            const parentKey = block.parent ? `${fileTarget}#${block.parent}` : undefined;
-            if (selected.has(key) && parentKey && !selected.has(parentKey)) return false;
-            if (block.required && (!parentKey || selected.has(parentKey)) && !selected.has(key)) return false;
-        }
-    }
-    return true;
-}
-
-function blockNames(blocks: Record<string, string> | undefined, fileTarget: string): Set<string> {
-    return new Set(
-        Object.keys(blocks ?? {})
-            .filter((key) => key.startsWith(`${fileTarget}#`))
-            .map((key) => key.slice(fileTarget.length + 1)),
-    );
 }
