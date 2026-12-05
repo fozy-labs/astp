@@ -11,12 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - [`/settup-git`](../templates/agreement/skills/settup-git/SKILL.md) sets up Git and Git-host work in the project's own instructions — host CLI, branches, checks, issues and PRs/MRs, worktrees — and the guard for destructive git commands. `/git isolation --native` uses the harness's worktree tools; `/git commit --new` and `push --new` commit on a new branch.
 - [`/settup-working-agreement`](../templates/agreement/skills/settup-working-agreement/SKILL.md) writes the working agreement into the project's own instructions, so it no longer depends on astp blocks or Claude Code rules.
+- [`/settup-release`](../templates/agreement/skills/settup-release/SKILL.md) writes the project's own release skills, `/release` or one per product or package: an exact release procedure or a checklist.
 
 ### Removed
 
 - **Breaking:** `agreement` no longer ships the optional `brainstorming` skill.
 - **Breaking:** `agreement` no longer ships the `tracker` skill, `/git guard` or the `/git` project overrides block; `/settup-git` migrates a filled `tracker` skill.
 - **Breaking:** `agreement` no longer ships the `working-agreement` rule; `astp update` deletes an unedited `rules/working-agreement.md`. Run `/settup-working-agreement` to restore the agreement.
+- **Breaking:** `agreement` no longer ships the optional `/release` fill-in skill; `astp update` deletes an unfilled copy and leaves a filled one in place as the project's own skill.
+- **Breaking:** the `astp` skill no longer has `/astp fill` for `<SETUP_REQUIRED>` and `<FILL_INSTRUCTION>` blocks.
 
 ## [0.5.1] - 2026-11-15
 

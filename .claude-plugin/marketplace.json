@@ -11,7 +11,7 @@
         {
             "name": "agreement",
             "source": "./templates/agreement",
-            "description": "Communication skill and /settup-working-agreement, /retro, /git, /settup-git, /release and /settup-glossary commands — how the agent decides, asks, scopes changes, writes for the user, works with Git and the Git host, releases, establishes project vocabulary and reviews work",
+            "description": "Communication skill and /settup-working-agreement, /retro, /git, /settup-git, /settup-release and /settup-glossary commands — how the agent decides, asks, scopes changes, writes for the user, works with Git and the Git host, releases, establishes project vocabulary and reviews work",
             "version": "5.0.0",
             "skills": [
                 "./skills/communication",
@@ -19,14 +19,15 @@
                 "./skills/retro",
                 "./skills/settup-git",
                 "./skills/settup-glossary",
+                "./skills/settup-release",
                 "./skills/settup-working-agreement"
             ]
         },
         {
             "name": "astp",
             "source": "./templates/astp",
-            "description": "astp CLI skill — install, update and fill astp bundles from an agent",
-            "version": "2.0.0",
+            "description": "astp CLI skill — install, update and recommend astp bundles from an agent",
+            "version": "3.0.0",
             "skills": [
                 "./skills/astp"
             ]
