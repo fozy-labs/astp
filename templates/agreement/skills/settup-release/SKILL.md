@@ -18,7 +18,7 @@ Inspect the environment before asking questions:
 - **Release tooling:** CI workflows, release scripts and configs, package manifests and registries, tags and Git-host releases, `CHANGELOG.md` and other files whose versions change.
 - **Instructions:** any harness context and docs (e.g. `<AGENT>.md` files, rules, `CONTRIBUTING.md`) that describe releases, and agent-oriented tooling that already defines a release cycle.
 - **Skills home:** where the harness keeps project skills (e.g. `.claude/skills/` in Claude Code).
-- **Earlier setup:** `skills/release/SKILL.md` from agreement 4.x. A filled one already holds the process — read it as findings; one still holding `<FILL_INSTRUCTION>` carries nothing.
+- **Earlier setup:** `skills/release/SKILL.md` from agreement 2.x. A filled one already holds the process — read it as findings; one still holding `<FILL_INSTRUCTION>` carries nothing.
 
 ## Propose
 

@@ -503,7 +503,7 @@
         },
         "agreement": {
             "name": "agreement",
-            "version": "5.0.0",
+            "version": "3.0.0",
             "description": "Communication skill and /settup-working-agreement, /retro, /git, /settup-git, /settup-release and /settup-glossary commands — how the agent decides, asks, scopes changes, writes for the user, works with Git and the Git host, releases, establishes project vocabulary and reviews work",
             "use-when": "Any project or user setup that wants structured agent collaboration, Git and Git-host workflows, releases, project vocabulary and session retrospectives",
             "default": false,
@@ -578,8 +578,8 @@
                     "category": "skill"
                 },
                 {
-                    "source": "agreement/skills/settup-git/changelog/migration-agreement-3.md",
-                    "target": "skills/settup-git/changelog/migration-agreement-3.md",
+                    "source": "agreement/skills/settup-git/changelog/migration-agreement-2.md",
+                    "target": "skills/settup-git/changelog/migration-agreement-2.md",
                     "category": "skill"
                 }
             ]

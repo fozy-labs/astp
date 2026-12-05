@@ -12,7 +12,7 @@
             "name": "agreement",
             "source": "./templates/agreement",
             "description": "Communication skill and /settup-working-agreement, /retro, /git, /settup-git, /settup-release and /settup-glossary commands — how the agent decides, asks, scopes changes, writes for the user, works with Git and the Git host, releases, establishes project vocabulary and reviews work",
-            "version": "5.0.0",
+            "version": "3.0.0",
             "skills": [
                 "./skills/communication",
                 "./skills/git",

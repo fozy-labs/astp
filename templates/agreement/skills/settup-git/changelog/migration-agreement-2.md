@@ -1,6 +1,6 @@
-# Migration from agreement 3.x
+# Migration from agreement 2.x
 
-agreement 4.0.0 removed the `tracker` skill, `/git guard` and the `Project overrides` block of `/git`. `/git` now takes project facts from the project's own instructions, and `/settup-git` writes them there.
+agreement 3.0.0 removed the `tracker` skill, `/git guard` and the `Project overrides` block of `/git`. `/git` now takes project facts from the project's own instructions, and `/settup-git` writes them there.
 
 ## What astp leaves behind
 

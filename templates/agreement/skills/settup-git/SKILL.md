@@ -30,7 +30,7 @@ It is one scenario: take the parts from the request; otherwise, after [Explore](
 
 - **Instruction homes:** any harness context (e.g. `<AGENT>.md` files, `.claude/rules/`, other instructions, hooks, plugins etc.), scope (user, org, groups, project, sub-dirs, and local (gitignored) variants), contributing guidelines (e.g. `contributing/<AGENT>.md`), PR/MR and issue templates (it is generally recommended not to set a rigid template), commitlint and CI config. Note what each says about Git and the host, and which ones agents load.
 - **Repository and host:** `git remote -v`, `git symbolic-ref refs/remotes/origin/HEAD`, the host CLI and its auth status (e.g. `gh auth status`), the merge settings, labels, issue types and fields the host reports.
-- **Earlier setup:** `skills/tracker/`, or a `<project_overrides>` section in `skills/git/SKILL.md`, in the project or user agent root — load [changelog/migration-agreement-3.md](changelog/migration-agreement-3.md).
+- **Earlier setup:** `skills/tracker/`, or a `<project_overrides>` section in `skills/git/SKILL.md`, in the project or user agent root — load [changelog/migration-agreement-2.md](changelog/migration-agreement-2.md).
 - Other org or user remote/local repos (only with the user's consent).
 
 ## Propose

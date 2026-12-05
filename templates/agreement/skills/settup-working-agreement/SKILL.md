@@ -98,7 +98,7 @@ Name the project's actual files (e.g. `CLAUDE.md`, `AGENTS.md`).
 
 - **Instruction homes:** any harness context (e.g. `<AGENT>.md` files, `.claude/rules/`, other always-loaded instructions), their scopes (user, project, sub-dirs, local gitignored variants) and which ones the agent loads.
 - **Coverage:** what they already say on each section's topic, overlaps and contradictions.
-- **Earlier setup:** `rules/working-agreement.md` from agreement 4.x in the project or user agent root; an edited copy holds the user's own wording — read it as findings.
+- **Earlier setup:** `rules/working-agreement.md` from agreement 2.x in the project or user agent root; an edited copy holds the user's own wording — read it as findings.
 
 ## Propose
 
