@@ -19,7 +19,6 @@ astp proxy delete [bundle] [--skill <name>]... [--force]
 Every command accepts `--output <dir>`, defaulting to `./templates`, resolved from the current working directory. The wizard and non-interactive selection rules mirror the corresponding agent-install commands, with these differences:
 
 - There is no `--platform` or `--target`: a proxy preserves all platforms and per-platform target overrides.
-- There is no `--block`: proxy copies `<astp-block>` templates verbatim, leaving block selection to downstream consumers.
 - `--source` selects or switches the upstream of a bundle. Without it, `install` uses the source recorded in the proxy lock, then the default astp source.
 - `update` and `check` read every upstream from the proxy lock. `delete` updates both the copied files and the generated manifest; deleting the last bundle removes `manifest.json` and `astp.lock`.
 
@@ -85,7 +84,7 @@ An existing bundle with the same name but no proxy lock entry is organization-ow
 
 Unlike an agent-install lock, unit, ref, and declined paths include the bundle prefix because they are source paths relative to the output root. `version` is the upstream bundle version used for update detection; it is not the version published in the generated manifest.
 
-Regular-unit hashes cover complete source units, including materialized local-path refs. In particular, a block file contributes its entire content, not only its frontmatter: proxy stores a template, not a rendered consumer selection. Skills retain whole-directory hashes. The lock does not contain block selections or hashes.
+Regular-unit hashes cover complete source units, including materialized local-path refs. Skills retain whole-directory hashes.
 
 The `refs` map contains only preserved remote refs. Each hash covers its canonical generated manifest definition, including its source, target, and unit metadata, and deliberately excludes remote content. This lets proxy detect upstream and local ref-definition changes without downloading the skill. Lock I/O must preserve the optional `refs` field; agent installation never writes it.
 
@@ -103,7 +102,7 @@ Proxy synchronization uses the same ownership rules as agent installation, appli
 
 If some units are skipped, manifest generation uses the retained entries for those units and the new entries for successfully synchronized units. The manifest must never advertise regular files that were not actually written or omit a retained unit or ref.
 
-Proxy copies regular-item bytes, including materialized local-path refs, and does not render or merge blocks. Local edits to a skill or file therefore protect that whole source unit until `--force`, regardless of whether it contains `<astp-block>` markup. Remote-ref synchronization compares definitions only and never downloads referenced content.
+Proxy copies regular-item bytes, including materialized local-path refs. Local edits to a skill or file protect the whole source unit until `--force`. Remote-ref synchronization compares definitions only and never downloads referenced content.
 
 ## Published versions
 

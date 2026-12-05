@@ -169,13 +169,36 @@ export async function syncProxyBundle(args: {
         : { source: args.source, declined: [], units: nullPrototype(), refs: nullPrototype() };
     if (Object.keys(lockBundle.refs ?? {}).length === 0) delete lockBundle.refs;
 
-    if (args.replaceBundle) await fs.rm(path.join(rootDir, bundle.name), { recursive: true, force: true });
     const oldBundle = args.replaceBundle ? undefined : state.manifest.bundles[bundle.name];
     const oldUnits = oldBundle ? groupTemplateItems(oldBundle) : [];
     const oldByTarget = new Map(oldUnits.map((unit) => [unit.relativePath, unit]));
     const currentByTarget = new Map(
         (installed?.units ?? []).map((unit) => [stripBundlePrefix(bundle.name, unit.relativePath), unit]),
     );
+    const manifestWith = (next: Bundle): Manifest => ({
+        ...state.manifest,
+        schemaVersion: latestProxySchemaVersion(),
+        bundles: { ...state.manifest.bundles, [bundle.name]: next },
+    });
+    const planned = new Map(
+        groupTemplateItems(bundle)
+            .filter((unit) => args.selected.has(unit.relativePath))
+            .map((unit) => [unit.relativePath, unit]),
+    );
+    for (const unit of oldUnits) {
+        const target = unit.relativePath;
+        const current = currentByTarget.get(target);
+        const ref = unitRef(unit);
+        const locked = lockBundle.refs?.[proxyUnitPath(bundle.name, target)];
+        const unmanaged = !current && !locked;
+        const modified = current?.state === "modified" || (ref && locked && hashProxyRef(ref) !== locked.hash);
+        if ((unmanaged && !planned.has(target)) || (!args.force && (unmanaged || modified))) {
+            planned.set(target, unit);
+        }
+    }
+    validateManifest(manifestWith(bundleFromUnits(bundle, [...planned.values()])));
+
+    if (args.replaceBundle) await fs.rm(path.join(rootDir, bundle.name), { recursive: true, force: true });
     const regularUnits = args.units.filter((unit) => !isRemoteRef(unit));
     const remoteRefs = args.units.filter(isRemoteRef);
     const regularByTarget = new Map(regularUnits.map((unit) => [unit.relativePath, unit]));
@@ -359,11 +382,7 @@ export async function syncProxyBundle(args: {
             state.lock.bundles[bundle.name] = lockBundle;
         }
         await writeLock(rootDir, state.lock);
-        const nextManifest = {
-            ...state.manifest,
-            schemaVersion: latestProxySchemaVersion(),
-            bundles: { ...state.manifest.bundles, [bundle.name]: result.bundle },
-        };
+        const nextManifest = manifestWith(result.bundle);
         await writeProxyManifest(rootDir, nextManifest);
         state.manifest = nextManifest;
     }

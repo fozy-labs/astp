@@ -31,8 +31,6 @@ vi.mock("@/ui/prompts.js", () => ({
     requireTerminal: vi.fn(),
     showInfo: vi.fn(),
     showSuccess: vi.fn(),
-    warnBlockConflicts: vi.fn(),
-    warnKeptBlocks: vi.fn(),
     warnKeptRemoved: vi.fn(),
     warnReleased: vi.fn(),
     warnForeign: vi.fn(),

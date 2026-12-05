@@ -10,7 +10,6 @@ import {
     BundleTreePrompt,
     CancelledError,
     confirmInstall,
-    selectBlocks,
     selectNewUnits,
     selectPlatform,
     showCheckReport,
@@ -51,16 +50,9 @@ function treeEntry(
     {
         defaults = unitPaths,
         preselected = false,
-        blocks = {},
-        optionalBlocks = [],
-        blockDefaults = [],
     }: {
         defaults?: string[];
         preselected?: boolean;
-        /** Unit path → block names, all in the unit's own file. */
-        blocks?: Record<string, string[]>;
-        optionalBlocks?: string[];
-        blockDefaults?: string[];
     } = {},
 ): BundleEntry {
     return {
@@ -72,18 +64,6 @@ function treeEntry(
         })),
         defaults,
         preselected,
-        blocks: new Map(
-            Object.entries(blocks).map(([unitPath, names]) => [
-                unitPath,
-                names.map((name) => ({
-                    key: `${unitPath}#${name}`,
-                    name,
-                    file: unitPath,
-                    optional: optionalBlocks.includes(name),
-                })),
-            ]),
-        ),
-        blockDefaults,
     };
 }
 
@@ -112,7 +92,7 @@ describe("BundleTreePrompt", () => {
             [DOWN, ENTER],
         );
 
-        await expect(result).resolves.toEqual(new Map([["one", { units: ["agents/a.md"], blocks: [] }]]));
+        await expect(result).resolves.toEqual(new Map([["one", ["agents/a.md"]]]));
         expect(prompt.cursor).toBe(1);
     });
 
@@ -124,7 +104,7 @@ describe("BundleTreePrompt", () => {
         await vi.waitFor(() => expect(prompt.chosen.get("one")?.size).toBe(1));
         expect(prompt.renderRow({ entry }, false)).not.toContain("└");
         for (const key of [LEFT, ENTER]) input.write(key);
-        await expect(result).resolves.toEqual(new Map([["one", { units: ["agents/b.md"], blocks: [] }]]));
+        await expect(result).resolves.toEqual(new Map([["one", ["agents/b.md"]]]));
         expect(prompt.renderRow({ entry }, false)).toContain("└ 1/2* agents");
         expect(prompt.renderRow({ entry: two }, false)).toContain("└ 1 agent");
     });
@@ -141,7 +121,7 @@ describe("BundleTreePrompt", () => {
         // The collapsed bundle is now toggled off; a second Space re-selects its defaults.
         expect(prompt.chosen.get("one")?.size).toBe(0);
         for (const key of [SPACE, ENTER]) input.write(key);
-        await expect(result).resolves.toEqual(new Map([["one", { units: ["agents/a.md"], blocks: [] }]]));
+        await expect(result).resolves.toEqual(new Map([["one", ["agents/a.md"]]]));
     });
 
     it("space on an unselected bundle chooses its defaults, not declined units", async () => {
@@ -164,13 +144,13 @@ describe("BundleTreePrompt", () => {
             [ENTER],
         );
 
-        await expect(result).resolves.toEqual(new Map([["two", { units: ["agents/b.md"], blocks: [] }]]));
+        await expect(result).resolves.toEqual(new Map([["two", ["agents/b.md"]]]));
         expect(prompt.state).toBe("submit");
 
         const empty = drivePrompt([treeEntry("three", ["agents/c.md"])], [ENTER]);
         await vi.waitFor(() => expect(empty.prompt.state).toBe("error"));
         for (const key of [SPACE, ENTER]) empty.input.write(key);
-        await expect(empty.result).resolves.toEqual(new Map([["three", { units: ["agents/c.md"], blocks: [] }]]));
+        await expect(empty.result).resolves.toEqual(new Map([["three", ["agents/c.md"]]]));
     });
 
     it("up from the first row wraps to the last visible row", async () => {
@@ -181,147 +161,27 @@ describe("BundleTreePrompt", () => {
 
         await vi.waitFor(() => expect(prompt.cursor).toBe(2));
         for (const key of [SPACE, ENTER]) input.write(key);
-        await expect(result).resolves.toEqual(new Map([["three", { units: ["agents/c.md"], blocks: [] }]]));
-    });
-});
-
-describe("BundleTreePrompt blocks", () => {
-    const RULE = "rules/r.md";
-    const withBlocks = (options: { preselected?: boolean; blockDefaults?: string[] } = {}) =>
-        treeEntry("one", [RULE, "agents/a.md"], {
-            blocks: { [RULE]: ["x", "y"] },
-            blockDefaults: [`${RULE}#x`, `${RULE}#y`],
-            ...options,
-        });
-
-    it("a single bundle starts expanded; right on an item shows its blocks, left returns to the item", async () => {
-        const { prompt, input, result } = drivePrompt([withBlocks({ preselected: true })], [DOWN, RIGHT]);
-
-        await vi.waitFor(() => expect(prompt.rows).toHaveLength(5));
-        expect(prompt.rows.map((row) => row.block?.name ?? row.unit?.relativePath ?? row.entry.bundle.name)).toEqual([
-            "one",
-            RULE,
-            "x",
-            "y",
-            "agents/a.md",
-        ]);
-        for (const key of [DOWN, DOWN, SPACE, LEFT]) input.write(key);
-        await vi.waitFor(() => expect(prompt.rows).toHaveLength(3));
-        expect(prompt.cursor).toBe(1);
-        expect(prompt.renderRow(prompt.rows[1]!, false)).toContain("└ 1/2* blocks");
-        input.write(ENTER);
-        await expect(result).resolves.toEqual(
-            new Map([["one", { units: [RULE, "agents/a.md"], blocks: [`${RULE}#x`] }]]),
-        );
+        await expect(result).resolves.toEqual(new Map([["three", ["agents/c.md"]]]));
     });
 
-    it("marks blocks that differ from the template's defaults with *", async () => {
-        const entry = treeEntry("one", [RULE], {
-            preselected: true,
-            blocks: { [RULE]: ["x", "y"] },
-            optionalBlocks: ["y"],
-            blockDefaults: [`${RULE}#x`],
-        });
-        const { prompt, input, result } = drivePrompt([entry], []);
-
-        const itemRow = () => prompt.renderRow(prompt.rows[1]!, false);
-        await vi.waitFor(() => expect(prompt.rows).toHaveLength(2));
-        expect(itemRow()).toContain("└ 1/2 blocks");
-        expect(prompt.renderRow({ entry }, false)).not.toContain("└");
-        for (const key of [DOWN, RIGHT, DOWN, DOWN, SPACE, LEFT]) input.write(key);
-        await vi.waitFor(() => expect(itemRow()).toContain("└ 2* blocks"));
-        input.write(LEFT);
-        await vi.waitFor(() => expect(prompt.renderRow({ entry }, false)).toContain("└ 1* rule"));
-        input.write(ENTER);
-        await expect(result).resolves.toEqual(
-            new Map([["one", { units: [RULE], blocks: [`${RULE}#x`, `${RULE}#y`] }]]),
-        );
-    });
-
-    it("right on an item without blocks does nothing", async () => {
-        const { prompt, input, result } = drivePrompt([withBlocks({ preselected: true })], [DOWN, DOWN, RIGHT]);
-
-        await vi.waitFor(() => expect(prompt.cursor).toBe(2));
-        expect(prompt.rows).toHaveLength(3);
-        input.write(ENTER);
-        await expect(result).resolves.toEqual(
-            new Map([["one", { units: [RULE, "agents/a.md"], blocks: [`${RULE}#x`, `${RULE}#y`] }]]),
-        );
-    });
-
-    it("space on a block of an unchecked item checks the item and that block", async () => {
-        const { prompt, input, result } = drivePrompt(
-            [withBlocks({ blockDefaults: [`${RULE}#x`] }), treeEntry("two", ["agents/b.md"])],
-            [RIGHT, DOWN, RIGHT, DOWN, DOWN],
-        );
-
-        await vi.waitFor(() => expect(prompt.cursor).toBe(3));
-        expect(prompt.rows[3]!.block?.name).toBe("y");
-        for (const key of [SPACE, ENTER]) input.write(key);
-        await expect(result).resolves.toEqual(
-            new Map([["one", { units: [RULE], blocks: [`${RULE}#x`, `${RULE}#y`] }]]),
-        );
-    });
-
-    it("an unchecked item drops its blocks from the result", async () => {
-        const { result } = drivePrompt([withBlocks({ preselected: true })], [DOWN, SPACE, ENTER]);
-
-        await expect(result).resolves.toEqual(new Map([["one", { units: ["agents/a.md"], blocks: [] }]]));
-    });
-
-    it("renders block description in the block row label when present and omits bundle use-when", async () => {
-        const entry = withBlocks({ preselected: true });
+    it("omits bundle use-when from its label", async () => {
+        const entry = treeEntry("one", ["rules/r.md"], { preselected: true });
         entry.bundle["use-when"] = "Only when the agent needs it";
-        entry.blocks.get(RULE)![0]!.description = "First block description";
-        const { prompt, input, result } = drivePrompt([entry], [DOWN, RIGHT]);
+        const { prompt, result } = drivePrompt([entry], [ENTER]);
 
-        await vi.waitFor(() => expect(prompt.rows).toHaveLength(5));
         expect(prompt.renderRow(prompt.rows[0]!, false)).toContain("one — one bundle");
         expect(prompt.renderRow(prompt.rows[0]!, false)).not.toContain("Only when the agent needs it");
-        expect(prompt.renderRow(prompt.rows[2]!, false)).toContain("x — First block description");
-        expect(prompt.renderRow(prompt.rows[3]!, false)).not.toContain("—");
-        input.write(ENTER);
         await result;
     });
 
-    it("selectBlocks includes description in the option label when present", async () => {
-        vi.mocked(p.multiselect).mockResolvedValueOnce([`${RULE}#x`] as never);
-        await selectBlocks(
-            RULE,
-            [
-                {
-                    key: `${RULE}#x`,
-                    name: "x",
-                    description: "First block",
-                    labels: ["experimental"],
-                    file: RULE,
-                    optional: false,
-                },
-                { key: `${RULE}#y`, name: "y", description: null, labels: ["deprecated"], file: RULE, optional: true },
-            ],
-            [`${RULE}#x`],
-        );
-        expect(p.multiselect).toHaveBeenCalledWith(
-            expect.objectContaining({
-                options: [
-                    { value: `${RULE}#x`, label: "x [experimental] — First block", hint: RULE },
-                    { value: `${RULE}#y`, label: "y [deprecated]", hint: RULE },
-                ],
-            }),
-        );
-    });
-
-    it("renders unit and block labels and tracks optional unit customization in bundle counts", async () => {
+    it("renders unit labels and tracks optional unit customization in bundle counts", async () => {
         const entry = treeEntry("one", ["agents/a.md", "agents/opt.md"], {
             defaults: ["agents/a.md"],
             preselected: true,
-            blocks: { "agents/a.md": ["x"] },
-            blockDefaults: ["agents/a.md#x"],
         });
         entry.units[0]!.labels = ["experimental"];
         entry.units[1]!.optional = true;
         entry.units[1]!.labels = ["deprecated"];
-        entry.blocks.get("agents/a.md")![0]!.labels = ["beta"];
 
         const { prompt, input, result } = drivePrompt([entry], []);
         await vi.waitFor(() => expect(prompt.rows).toHaveLength(3));
@@ -339,11 +199,6 @@ describe("BundleTreePrompt blocks", () => {
         await vi.waitFor(() => expect(prompt.expanded.has("one")).toBe(false));
         expect(prompt.renderRow({ entry }, false)).toContain("└ 2* agents");
 
-        // Expand block row to check its label.
-        for (const key of [RIGHT, DOWN, RIGHT]) input.write(key);
-        await vi.waitFor(() => expect(prompt.rows).toHaveLength(4));
-        expect(prompt.renderRow(prompt.rows[2]!, false)).toContain("x [beta]");
-
         input.write(ENTER);
         await result;
     });
@@ -359,7 +214,7 @@ describe("BundleTreePrompt blocks", () => {
         expect(prompt.chosen.get("opt")?.size).toBe(0);
 
         for (const key of [DOWN, SPACE, ENTER]) input.write(key);
-        await expect(result).resolves.toEqual(new Map([["opt", { units: ["agents/opt1.md"], blocks: [] }]]));
+        await expect(result).resolves.toEqual(new Map([["opt", ["agents/opt1.md"]]]));
     });
 
     it("selectNewUnits pre-checks only non-optional units and renders unit labels", async () => {
@@ -496,9 +351,8 @@ describe("legacy migration prompts", () => {
 
         vi.mocked(p.log.info).mockClear();
         showCheckReport(report, projectTarget, [
-            { path: "skills/foo", modified: true, force: "replace" },
-            { path: "rules/x.md", modified: true, force: "delete" },
-            { path: "rules/y.md", modified: false, force: null },
+            { path: "skills/foo", force: "replace" },
+            { path: "rules/x.md", force: "delete" },
         ]);
 
         const text = String(vi.mocked(p.log.info).mock.calls.at(-1)?.[0]);
@@ -509,7 +363,6 @@ describe("legacy migration prompts", () => {
         expect(text).toContain(
             "  • rules/x.md — modified, removed upstream; `astp update --force --platform claude-code --target project` deletes it",
         );
-        expect(text).toContain("  • rules/y.md — text edited");
         expect(text).not.toContain("replaces the modified ones");
     });
 
@@ -531,13 +384,13 @@ describe("legacy migration prompts", () => {
         );
 
         expect(p.log.warn).toHaveBeenCalledWith(
-            expect.stringContaining("Run `astp update --force --platform claude-code --target user` to replace them."),
+            expect.stringContaining("Retry with `astp update --force --platform claude-code --target user`."),
         );
     });
 
     it("prints overwrite commands with the run's target for foreign units", () => {
         vi.mocked(p.log.warn).mockClear();
-        warnForeign("core", [{ targetPath: "skills/sample", kind: "skill", state: "modified" }], [], userTarget);
+        warnForeign("core", [{ targetPath: "skills/sample", kind: "skill", state: "modified" }], userTarget);
 
         expect(p.log.warn).toHaveBeenCalledWith(
             expect.stringContaining(
@@ -551,7 +404,6 @@ describe("legacy migration prompts", () => {
         warnForeign(
             "core",
             [{ targetPath: "skills/sample", kind: "skill", state: "modified" }],
-            [],
             userTarget,
             "./my src",
         );
@@ -582,7 +434,6 @@ describe("legacy migration prompts", () => {
                 },
                 { targetPath: "rules/x.md", kind: "file", state: "modified" },
             ],
-            [],
             projectTarget,
         );
 
@@ -605,9 +456,7 @@ describe("legacy migration prompts", () => {
         vi.mocked(p.log.warn).mockClear();
         warnModified([{ targetPath: "agents/example.md", kind: "file", state: "modified" }], "astp update --force");
 
-        expect(p.log.warn).toHaveBeenCalledWith(
-            expect.stringContaining("Run `astp update --force` to overwrite them."),
-        );
+        expect(p.log.warn).toHaveBeenCalledWith(expect.stringContaining("Retry with `astp update --force`."));
     });
 });
 

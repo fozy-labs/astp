@@ -18,8 +18,6 @@ export async function readLockFixture(rootDir: string): Promise<{
                     kind: "file" | "skill";
                     version: string;
                     hash: string;
-                    blocks?: Record<string, string>;
-                    declinedBlocks?: string[];
                 }
             >;
         }

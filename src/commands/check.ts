@@ -42,7 +42,7 @@ export async function executeCheck(options: CheckOptions): Promise<void> {
             const manifestBundle = opened.get(bundle.bundleName)!.manifest.bundles[bundle.bundleName];
             const manifestUnits = manifestBundle ? groupTemplateItems(manifestBundle, platform) : [];
             return bundle.units
-                .filter((unit) => unit.origin === "lock" && (unit.state === "modified" || unit.blocks?.dirty))
+                .filter((unit) => unit.origin === "lock" && unit.state === "modified")
                 .map((unit) => {
                     const inManifest = manifestUnits.some(
                         (candidate) => candidate.relativePath === unit.relativePath && candidate.kind === unit.kind,
@@ -50,11 +50,9 @@ export async function executeCheck(options: CheckOptions): Promise<void> {
                     const force: "replace" | "delete" | null = !manifestBundle
                         ? null
                         : inManifest
-                          ? unit.state === "modified"
-                              ? "replace"
-                              : null
+                          ? "replace"
                           : "delete";
-                    return { path: unit.relativePath, modified: unit.state === "modified", force };
+                    return { path: unit.relativePath, force };
                 });
         });
         showCheckReport(mergeReports(reports), target, changed);

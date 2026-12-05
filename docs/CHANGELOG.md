@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** A manifest whose units install to the same or nested paths is rejected, naming both units; before, restoring or deleting one unit could overwrite or delete the other.
+
+### Removed
+
+- **Breaking:** Removed `--block` and support for `<astp-block>`, `<FILL_INSTRUCTION>` and `<SETUP_REQUIRED>`. Install and update treat legacy block units as modified. In available bundles, they keep them (untracking units dropped from the bundle) unless `--force` replaces or deletes them. [Sync](../README.md#sync) skips them even with `--force`.
+
 ## [0.5.1] - 2026-11-15
 
 ### Added
@@ -33,9 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- [`description` attribute](../templates/README.md#blocks) on `<astp-block>` tags, shown in block selection prompts and `astp list`.
-- [`optional` and `labels`](../templates/README.md#templateitem-fields) on bundle units and [`labels` attribute](../templates/README.md#blocks) on `<astp-block>` tags: optional units start unchecked on `install` and `update`, and labels show in selection prompts and `astp list`.
-- [`use-when`](../templates/README.md#bundle-fields) on bundles and [`use-when` attribute](../templates/README.md#blocks) on `<astp-block>` tags, shown in `astp list` and omitted from interactive prompts.
+- `description` attribute on `<astp-block>` tags, shown in block selection prompts and `astp list`.
+- [`optional` and `labels`](../templates/README.md#templateitem-fields) on bundle units and `labels` attribute on `<astp-block>` tags: optional units start unchecked on `install` and `update`, and labels show in selection prompts and `astp list`.
+- [`use-when`](../templates/README.md#bundle-fields) on bundles and `use-when` attribute on `<astp-block>` tags, shown in `astp list` and omitted from interactive prompts.
 - [`schemaVersion`](../templates/README.md#top-level-fields) `"major.minor"` manifest versions: a newer minor version warns and suggests `npm install -g @fozy-labs/astp`, and an unsupported major version fails with the same update command.
 
 ## [0.4.0] - 2026-10-12
@@ -74,6 +82,7 @@ Upgrading from 0.3.x: [migration steps](../README.md#upgrading-from-03x).
 - Without a terminal, a command missing arguments waited for a prompt forever. Now it fails with
   an error naming what to pass.
 
-[Unreleased]: https://github.com/fozy-labs/astp/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/fozy-labs/astp/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/fozy-labs/astp/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/fozy-labs/astp/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/fozy-labs/astp/compare/v0.3.1...v0.4.0

@@ -3,7 +3,6 @@ import path from "node:path";
 
 import type { Manifest } from "@/types/index.js";
 
-import { findBlockSkillDirs } from "../../scripts/generate-skills-marketplace.ts";
 import {
     buildMarketplace,
     collectSkillLocations,
@@ -15,7 +14,6 @@ import {
     selectBundles,
     serializeMarketplace,
     TEMPLATES_DIR,
-    validateBlockSources,
     validateManifestSources,
     validateSkillFile,
     type MarketplaceManifest,
@@ -327,43 +325,6 @@ describe("validateSkillFile", () => {
     });
 });
 
-// ── Blocks ───────────────────────────────────────────────────────────
-
-describe("block exclusions", () => {
-    const excluded = new Set(["templates/legacy/skills/legacy-skill"]);
-
-    it("drops an excluded skill from names, locations and plugins", () => {
-        const manifest = createManifest();
-        expect(collectSkillNames(manifest.bundles.legacy, excluded)).toEqual([]);
-        expect(collectSkillLocations(manifest, excluded).map((location) => location.skillName)).toEqual([
-            "markdown-craft",
-        ]);
-        expect(buildMarketplace(manifest, excluded).plugins.flatMap((plugin) => plugin.skills)).toEqual([
-            "./skills/markdown-craft",
-        ]);
-    });
-
-    it("drops a bundle whose skills are all excluded", () => {
-        const manifest = createManifest();
-        expect(selectBundles(manifest, excluded).map((bundle) => bundle.name)).toEqual(["docs"]);
-        expect(buildMarketplace(manifest, excluded).plugins.map((plugin) => plugin.name)).toEqual(["docs"]);
-    });
-});
-
-describe("validateBlockSources", () => {
-    it("reports template block parse errors with their source", () => {
-        const errors = validateBlockSources(
-            new Map([["docs/rules/x.md", "---\ndescription: x\n---\n\n<astp-block>\nBody\n</astp-block>\n"]]),
-        );
-        expect(errors).toHaveLength(1);
-        expect(errors[0]).toMatch(/^docs\/rules\/x\.md: line \d+: /);
-    });
-
-    it("accepts files without template tags", () => {
-        expect(validateBlockSources(new Map([["docs/agents/a.agent.md", "# Agent\n"]]))).toEqual([]);
-    });
-});
-
 // ── Frontmatter ──────────────────────────────────────────────────────
 
 describe("parseSkillFrontmatter", () => {
@@ -417,14 +378,14 @@ describe("committed marketplace", () => {
 
     it("matches what the generator produces — run `npm run generate:skills` after editing the manifest", async () => {
         const manifest = await readRepoManifest();
-        const expected = serializeMarketplace(buildMarketplace(manifest, await findBlockSkillDirs(manifest)));
+        const expected = serializeMarketplace(buildMarketplace(manifest));
         const committed = await fs.readFile(path.join(REPO_ROOT, MARKETPLACE_PATH), "utf8");
         expect(normalizeLineEndings(committed)).toBe(expected);
     });
 
     it("publishes the claude-code bundles", async () => {
         const manifest = await readRepoManifest();
-        const marketplace = buildMarketplace(manifest, await findBlockSkillDirs(manifest));
+        const marketplace = buildMarketplace(manifest);
         expect(marketplace.plugins.map((plugin) => plugin.name)).toEqual([
             "agreement",
             "astp",

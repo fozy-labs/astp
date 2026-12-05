@@ -56,7 +56,6 @@ vi.mock("@/ui/prompts.js", () => ({
     selectBundleItems: vi.fn(),
     cancelNoBundles: vi.fn(),
     selectInstalledBundles: vi.fn(),
-    selectBlocks: vi.fn(),
     selectNewUnits: vi.fn(),
     confirmInstall: vi.fn(),
     confirmDelete: vi.fn().mockResolvedValue(true),
@@ -65,8 +64,6 @@ vi.mock("@/ui/prompts.js", () => ({
     showCheckReport: vi.fn(),
     showUpdateReport: vi.fn(),
     warnModified: vi.fn(),
-    warnBlockConflicts: vi.fn(),
-    warnKeptBlocks: vi.fn(),
     warnKeptRemoved: vi.fn(),
     warnReleased: vi.fn(),
     warnForeign: vi.fn(),
@@ -453,7 +450,6 @@ Skill A v1.1 content`,
         expect(mockWarnForeign).toHaveBeenCalledWith(
             "skillpack",
             [expect.objectContaining({ targetPath: "skills/new", kind: "skill" })],
-            [],
             makeProjectTarget(projectDir),
         );
         await expect(fs.access(path.join(path.dirname(userFile), "SKILL.md"))).rejects.toThrow();
@@ -518,10 +514,9 @@ Skill A v1.1 content`,
         await executeUpdate({ platform: "claude-code", target: "project" });
 
         expect(await fs.readFile(orphanSkill, "utf8")).toContain("USER EDIT");
-        expect(mockWarnReleased).toHaveBeenCalledWith(
-            [expect.objectContaining({ targetPath: "skills/deprecated/z", kind: "skill", state: "modified" })],
-            [],
-        );
+        expect(mockWarnReleased).toHaveBeenCalledWith([
+            expect.objectContaining({ targetPath: "skills/deprecated/z", kind: "skill", state: "modified" }),
+        ]);
         expect(mockWarnKeptRemoved).not.toHaveBeenCalled();
 
         await executeUpdate({ force: true, platform: "claude-code", target: "project" });

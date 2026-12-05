@@ -35,11 +35,9 @@ vi.mock("@/core/index.js", async (importOriginal) => {
         resolveBundle: vi.fn(),
         downloadBundle: vi.fn(),
         loadInstalled: vi.fn(),
-        readUnitBlockFiles: vi.fn(async () => new Map()),
         readUnitDescription: vi.fn(async () => null),
         syncBundle: vi.fn(),
         writeLock: vi.fn(),
-        assertBundleBlocks: vi.fn(),
         assertBundleSources: vi.fn(),
     };
 });
@@ -52,7 +50,6 @@ vi.mock("@/ui/prompts.js", () => ({
     confirmInstall: vi.fn(),
     isInteractive: vi.fn(),
     requireTerminal: vi.fn(),
-    selectBlocks: vi.fn(),
     showSuccess: vi.fn(),
     warnUnavailable: vi.fn(),
     spinner: vi.fn(() => ({ start: vi.fn(), stop: vi.fn() })),
@@ -138,12 +135,8 @@ beforeEach(async () => {
         removed: [],
         skipped: [],
         kept: [],
-        keptBlocks: [],
         released: [],
         foreign: [],
-        releasedBlocks: [],
-        foreignBlocks: [],
-        conflictBlocks: [],
     });
     mockWriteLock.mockResolvedValue(undefined);
     mockConfirmInstall.mockResolvedValue(true);
@@ -194,7 +187,7 @@ describe("executeInstall", () => {
         mockIsInteractive.mockReturnValue(true);
         mockSelectPlatform.mockResolvedValue("claude-code");
         mockSelectTarget.mockResolvedValue(testTarget);
-        mockSelectBundleItems.mockResolvedValue(new Map([["core", { units: ["skills/orchestrate"], blocks: [] }]]));
+        mockSelectBundleItems.mockResolvedValue(new Map([["core", ["skills/orchestrate"]]]));
         mockResolveBundle.mockImplementation((manifest, name) => manifest.bundles[name]!);
 
         await executeInstall({});
@@ -233,14 +226,14 @@ describe("executeInstall", () => {
         mockIsInteractive.mockReturnValue(true);
         mockSelectPlatform.mockResolvedValue("claude-code");
         mockSelectTarget.mockResolvedValue(testTarget);
-        mockSelectBundleItems.mockResolvedValue(new Map([["core", { units: ["skills/orchestrate"], blocks: [] }]]));
+        mockSelectBundleItems.mockResolvedValue(new Map([["core", ["skills/orchestrate"]]]));
         mockResolveBundle.mockReturnValue(testBundle);
         mockConfirmInstall.mockResolvedValue(false);
 
         await executeInstall({});
 
         expect(mockConfirmInstall).toHaveBeenCalled();
-        // Bundles download before the confirmation: block prompts need content.
+        // The selection prompt reads descriptions from the downloaded bundle.
         expect(mockSyncBundle).not.toHaveBeenCalled();
     });
 
@@ -258,7 +251,7 @@ describe("executeInstall", () => {
         mockIsInteractive.mockReturnValue(true);
         mockSelectPlatform.mockResolvedValue("claude-code");
         mockSelectTarget.mockResolvedValue(testTarget);
-        mockSelectBundleItems.mockResolvedValue(new Map([["core", { units: ["skills/orchestrate"], blocks: [] }]]));
+        mockSelectBundleItems.mockResolvedValue(new Map([["core", ["skills/orchestrate"]]]));
         mockResolveBundle.mockImplementation((manifest, name) => manifest.bundles[name]!);
 
         await executeInstall({});
@@ -268,7 +261,7 @@ describe("executeInstall", () => {
 
     it("shows the tree with only the named bundle, preselected, when installing it interactively", async () => {
         mockIsInteractive.mockReturnValue(true);
-        mockSelectBundleItems.mockResolvedValue(new Map([["core", { units: [], blocks: [] }]]));
+        mockSelectBundleItems.mockResolvedValue(new Map([["core", []]]));
         mockResolveBundle.mockReturnValue(testBundle);
 
         await executeInstall({ bundle: "core", platform: "claude-code", target: "project" });
@@ -410,8 +403,8 @@ describe("interactive bundle tree selection", () => {
     it("installs the chosen subset per bundle and declines the rest", async () => {
         mockSelectBundleItems.mockResolvedValue(
             new Map([
-                ["a", { units: ["agents/a1.md", "rules/r1.md"], blocks: [] }],
-                ["b", { units: ["skills/s1"], blocks: [] }],
+                ["a", ["agents/a1.md", "rules/r1.md"]],
+                ["b", ["skills/s1"]],
             ]),
         );
 
@@ -441,8 +434,8 @@ describe("interactive bundle tree selection", () => {
         mockFetchManifest.mockResolvedValue({ ...abManifest, bundles: { a: refBundleA, b: bundleB } });
         mockSelectBundleItems.mockResolvedValue(
             new Map([
-                ["a", { units: ["skills/optional"], blocks: [] }],
-                ["b", { units: ["skills/s1"], blocks: [] }],
+                ["a", ["skills/optional"]],
+                ["b", ["skills/s1"]],
             ]),
         );
 
@@ -458,7 +451,7 @@ describe("interactive bundle tree selection", () => {
             refs: [{ source: "./missing", target: "skills/optional", optional: true }],
         };
         mockFetchManifest.mockResolvedValue({ ...abManifest, bundles: { a: refBundleA, b: bundleB } });
-        mockSelectBundleItems.mockResolvedValue(new Map([["a", { units: ["skills/optional"], blocks: [] }]]));
+        mockSelectBundleItems.mockResolvedValue(new Map([["a", ["skills/optional"]]]));
 
         await expect(executeInstall({})).rejects.toThrow("No selected bundle could be downloaded");
         expect(mockConfirmInstall).not.toHaveBeenCalled();
@@ -503,7 +496,7 @@ describe("interactive bundle tree selection", () => {
                 },
             ],
         });
-        mockSelectBundleItems.mockResolvedValue(new Map([["b", { units: ["skills/s3"], blocks: [] }]]));
+        mockSelectBundleItems.mockResolvedValue(new Map([["b", ["skills/s3"]]]));
 
         await executeInstall({});
 
@@ -556,9 +549,7 @@ describe("interactive bundle tree selection", () => {
                 },
             ],
         });
-        mockSelectBundleItems.mockResolvedValue(
-            new Map([["a", { units: ["agents/a1.md", "rules/r1.md"], blocks: [] }]]),
-        );
+        mockSelectBundleItems.mockResolvedValue(new Map([["a", ["agents/a1.md", "rules/r1.md"]]]));
 
         await executeInstall({});
 
@@ -578,7 +569,7 @@ describe("interactive bundle tree selection", () => {
     });
 
     it("does not install bundles absent from the prompt result", async () => {
-        mockSelectBundleItems.mockResolvedValue(new Map([["a", { units: ["agents/a1.md"], blocks: [] }]]));
+        mockSelectBundleItems.mockResolvedValue(new Map([["a", ["agents/a1.md"]]]));
 
         await executeInstall({});
 

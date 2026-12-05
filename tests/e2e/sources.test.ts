@@ -26,7 +26,6 @@ vi.mock("@/ui/prompts.js", () => ({
     selectTarget: vi.fn(),
     selectBundleItems: vi.fn(),
     cancelNoBundles: vi.fn(),
-    selectBlocks: vi.fn(),
     selectNewUnits: vi.fn(),
     confirmInstall: vi.fn(),
     showSuccess: vi.fn(),
@@ -35,8 +34,6 @@ vi.mock("@/ui/prompts.js", () => ({
     showUpdateReport: vi.fn(),
     warnModified: vi.fn(),
     warnLegacyModified: vi.fn(),
-    warnBlockConflicts: vi.fn(),
-    warnKeptBlocks: vi.fn(),
     warnKeptRemoved: vi.fn(),
     warnReleased: vi.fn(),
     warnForeign: vi.fn(),
@@ -202,7 +199,6 @@ describe("E2E: manifest sources", () => {
         expect(vi.mocked(warnForeign)).toHaveBeenCalledWith(
             "core",
             [expect.objectContaining({ targetPath: "rules/b.md" })],
-            [],
             makeProjectTarget(projectDir),
             "./a",
         );
@@ -251,7 +247,6 @@ describe("E2E: manifest sources", () => {
                     owner: { bundle: "core", path: "rules/shared.md" },
                 },
             ],
-            [],
             makeProjectTarget(projectDir),
             "./b",
         );

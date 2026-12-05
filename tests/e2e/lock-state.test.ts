@@ -29,6 +29,7 @@ import {
 } from "@/ui/prompts.js";
 
 import { canSymlinkFiles } from "../../src/__tests__/links.js";
+
 import { cleanupDir, createTempProject, makeProjectTarget, setupTemplateDir } from "./helpers.js";
 
 vi.mock("@/core/index.js", async (importOriginal) => ({
@@ -53,13 +54,10 @@ vi.mock("@/ui/prompts.js", () => ({
     selectNewUnits: vi.fn(),
     selectPlatform: vi.fn(),
     selectTarget: vi.fn(),
-    selectBlocks: vi.fn(),
     showCheckReport: vi.fn(),
     showInfo: vi.fn(),
     showSuccess: vi.fn(),
     showUpdateReport: vi.fn(),
-    warnBlockConflicts: vi.fn(),
-    warnKeptBlocks: vi.fn(),
     warnKeptRemoved: vi.fn(),
     warnReleased: vi.fn(),
     warnForeign: vi.fn(),
@@ -116,8 +114,8 @@ describe("lock-file command flows", () => {
         manifest = createManifest();
         mockResolveTarget.mockReturnValue({ platform: "claude-code", type: "project", rootDir });
         mockFetchManifest.mockImplementation(async () => manifest);
-        mockDownloadBundle.mockImplementation(async (_source, { name: bundleName }) => {
-            const dir = await setupTemplateDir(manifest, bundleName);
+        mockDownloadBundle.mockImplementation(async (_source, bundle) => {
+            const dir = await setupTemplateDir({ ...manifest, bundles: { [bundle.name]: bundle } }, bundle.name);
             templateDirs.push(dir);
             return dir;
         });
@@ -126,12 +124,7 @@ describe("lock-file command flows", () => {
         mockIsInteractive.mockReturnValue(false);
         mockSelectBundleItems.mockImplementation(
             async (entries) =>
-                new Map(
-                    entries.map((entry) => [
-                        entry.bundle.name,
-                        { units: entry.units.map((unit) => unit.relativePath), blocks: entry.blockDefaults },
-                    ]),
-                ),
+                new Map(entries.map((entry) => [entry.bundle.name, entry.units.map((unit) => unit.relativePath)])),
         );
         mockSelectNewUnits.mockImplementation(async (_name, units) => units.map((unit) => unit.relativePath));
     });
@@ -246,7 +239,7 @@ describe("lock-file command flows", () => {
         await install();
         await fs.appendFile(path.join(rootDir, "skills/beta/SKILL.md"), "local edit");
         mockIsInteractive.mockReturnValue(true);
-        mockSelectBundleItems.mockResolvedValue(new Map([["core", { units: ["skills/alpha"], blocks: [] }]]));
+        mockSelectBundleItems.mockResolvedValue(new Map([["core", ["skills/alpha"]]]));
         await install();
         const lock = JSON.parse(await fs.readFile(path.join(rootDir, "astp.lock"), "utf8"));
         expect(lock.bundles.core.units["skills/beta"]).toBeDefined();
@@ -284,6 +277,158 @@ describe("lock-file command flows", () => {
         await expect(fs.access(path.join(rootDir, "skills/gamma/SKILL.md"))).resolves.toBeUndefined();
     });
 
+    describe("legacy block lock units", () => {
+        const options = { platform: "claude-code", target: "project" } as const;
+        const unitPath = "agents/guide.md";
+        const frontmatter = "---\ndescription: guide\n---\n";
+        const marker = {
+            blocks: { "agents/guide.md#guide": "12345678" },
+            declinedBlocks: ["agents/guide.md#optional"],
+        };
+        const readUnits = async () =>
+            JSON.parse(await fs.readFile(path.join(rootDir, "astp.lock"), "utf8")).bundles.core.units;
+
+        beforeEach(async () => {
+            await install();
+            const lockPath = path.join(rootDir, "astp.lock");
+            const lock = JSON.parse(await fs.readFile(lockPath, "utf8"));
+            Object.assign(lock.bundles.core.units[unitPath], marker, { hash: computeHash(frontmatter) });
+            await fs.writeFile(lockPath, JSON.stringify(lock));
+            await fs.writeFile(path.join(rootDir, unitPath), frontmatter);
+            manifest = createManifest("1.1.0");
+        });
+
+        it.each(["install", "update"] as const)("%s skips an unverifiable unit until forced", async (command) => {
+            const run = (force = false) =>
+                command === "install" ? install("core", [unitPath], force) : executeUpdate({ ...options, force });
+
+            await run();
+            expect(await fs.readFile(path.join(rootDir, unitPath), "utf8")).toBe(frontmatter);
+            expect((await readUnits())[unitPath]).toMatchObject(marker);
+            expect(vi.mocked(warnModified)).toHaveBeenCalledWith(
+                [expect.objectContaining({ targetPath: unitPath, state: "modified" })],
+                expect.stringContaining("--force"),
+            );
+
+            await run(true);
+            const content = await fs.readFile(path.join(rootDir, unitPath), "utf8");
+            expect(content).toContain("Agent v1.1.0");
+            expect((await readUnits())[unitPath]).toEqual({
+                kind: "file",
+                version: "1.1.0",
+                hash: computeHash(content),
+            });
+        });
+
+        it("forced install replaces an unverifiable Git unit from the current revision", async () => {
+            const oldCommit = "a".repeat(40);
+            const currentCommit = "b".repeat(40);
+            const lockPath = path.join(rootDir, "astp.lock");
+            const lock = JSON.parse(await fs.readFile(lockPath, "utf8"));
+            lock.bundles.core.source = "gh:owner/repo#main";
+            lock.bundles.core.resolvedCommit = oldCommit;
+            await fs.writeFile(lockPath, JSON.stringify(lock));
+            const oldManifest = createManifest("1.0.0");
+            mockFetchManifest.mockImplementation(async (source) =>
+                source.kind === "archive" && source.resolvedCommit === oldCommit ? oldManifest : manifest,
+            );
+            const fetch = vi.mocked(globalThis.fetch).mockClear();
+            fetch.mockResolvedValueOnce(new Response(JSON.stringify({ sha: currentCommit })));
+            await install("core", [unitPath]);
+            expect(fetch).not.toHaveBeenCalled();
+            expect((await readUnits())[unitPath]).toMatchObject(marker);
+
+            await install("core", [unitPath], true);
+            expect(fetch).toHaveBeenCalledWith(
+                "https://api.github.com/repos/owner/repo/commits/main",
+                expect.any(Object),
+            );
+            expect(JSON.parse(await fs.readFile(lockPath, "utf8")).bundles.core.resolvedCommit).toBe(currentCommit);
+            expect((await readUnits())[unitPath]).not.toHaveProperty("blocks");
+            expect(await fs.readFile(path.join(rootDir, unitPath), "utf8")).toContain("Agent v1.1.0");
+        });
+
+        it.each([
+            ["install", false],
+            ["install", true],
+            ["update", false],
+            ["update", true],
+        ] as const)("%s releases an upstream removal or deletes it when forced (%s)", async (command, force) => {
+            manifest = createManifest("1.1.0", ["skills/alpha/SKILL.md"]);
+            if (command === "install") await install("core", [unitPath], force);
+            else await executeUpdate({ ...options, force });
+
+            expect((await readUnits())[unitPath]).toBeUndefined();
+            if (force) {
+                await expect(fs.access(path.join(rootDir, unitPath))).rejects.toMatchObject({ code: "ENOENT" });
+            } else {
+                expect(await fs.readFile(path.join(rootDir, unitPath), "utf8")).toBe(frontmatter);
+                expect(vi.mocked(warnReleased)).toHaveBeenCalled();
+            }
+        });
+
+        it("reports an unverifiable unit as modified in check and list, and protects it on delete", async () => {
+            await executeCheck(options);
+            expect(vi.mocked(showCheckReport).mock.lastCall?.[2]).toContainEqual({
+                path: unitPath,
+                force: "replace",
+            });
+            const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+            try {
+                await executeList({ ...options, bundle: "core", json: true });
+                expect(JSON.parse(String(write.mock.lastCall?.[0])).units).toContainEqual(
+                    expect.objectContaining({ path: unitPath, status: "modified" }),
+                );
+            } finally {
+                write.mockRestore();
+            }
+
+            await executeDelete({ ...options, bundle: "core", skills: [unitPath] });
+            expect(await fs.readFile(path.join(rootDir, unitPath), "utf8")).toBe(frontmatter);
+            expect((await readUnits())[unitPath]).toMatchObject(marker);
+            await executeDelete({ ...options, bundle: "core", skills: [unitPath], force: true });
+            await expect(fs.access(path.join(rootDir, unitPath))).rejects.toMatchObject({ code: "ENOENT" });
+        });
+
+        it("does not delete a separately tracked file inside a marked skill without force", async () => {
+            const skillPath = "skills/alpha";
+            const trackedFile = `${skillPath}/SKILL.md`;
+            const content = await fs.readFile(path.join(rootDir, trackedFile), "utf8");
+            const lockPath = path.join(rootDir, "astp.lock");
+            const lock = JSON.parse(await fs.readFile(lockPath, "utf8"));
+            const units = lock.bundles.core.units;
+            Object.assign(units[skillPath], { blocks: { [`${trackedFile}#body`]: "old" }, declinedBlocks: [] });
+            units[trackedFile] = { kind: "file", version: "1.0.0", hash: computeHash(content) };
+            await fs.writeFile(lockPath, JSON.stringify(lock));
+
+            await executeDelete({ ...options, bundle: "core", skills: [trackedFile] });
+
+            expect(await fs.readFile(path.join(rootDir, trackedFile), "utf8")).toBe(content);
+            expect((await readUnits())[trackedFile]).toEqual(units[trackedFile]);
+        });
+
+        it.each([true, false])(
+            "reports an unplanned modified unit while another bundle updates (bundle still available: %s)",
+            async (available) => {
+                manifest = createManifest("1.0.0");
+                manifest.bundles.extra = createManifest("1.0.0", ["agents/extra.md"], ["extra"]).bundles.extra!;
+                await install("extra");
+                if (!available) delete manifest.bundles.core;
+                manifest.bundles.extra.version = "1.1.0";
+                vi.mocked(warnModified).mockClear();
+
+                await executeUpdate(options);
+
+                expect(await fs.readFile(path.join(rootDir, "agents/extra.md"), "utf8")).toContain("Agent v1.1.0");
+                expect(await fs.readFile(path.join(rootDir, unitPath), "utf8")).toBe(frontmatter);
+                expect(vi.mocked(warnModified).mock.lastCall).toEqual([
+                    [{ kind: "file", targetPath: unitPath, state: "modified" }],
+                    available ? "astp update --force --platform claude-code --target project" : undefined,
+                ]);
+            },
+        );
+    });
+
     it("adopts byte-identical untracked units and leaves modified untracked units untracked", async () => {
         await install();
         await fs.rm(path.join(rootDir, "astp.lock"));
@@ -297,7 +442,7 @@ describe("lock-file command flows", () => {
 
     it("prompts for unit selection only in interactive installs", async () => {
         mockIsInteractive.mockReturnValue(true);
-        mockSelectBundleItems.mockResolvedValue(new Map([["core", { units: ["skills/alpha"], blocks: [] }]]));
+        mockSelectBundleItems.mockResolvedValue(new Map([["core", ["skills/alpha"]]]));
         await install();
         manifest = createManifest("1.1.0", [
             "skills/alpha/SKILL.md",
@@ -354,6 +499,42 @@ describe("lock-file command flows", () => {
             ]),
         );
         write.mockRestore();
+    });
+
+    it.each([false, true])("lists bundle use-when and unit optional and labels (JSON: %s)", async (json) => {
+        manifest.bundles.core!["use-when"] = "the project needs guidance";
+        const guide = manifest.bundles.core!.items.find((item) => item.target === "agents/guide.md")!;
+        guide.optional = true;
+        guide.labels = ["experimental"];
+        await install("core", ["guide.md"]);
+
+        const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+        const output = () => write.mock.calls.map(([chunk]) => String(chunk)).join("");
+        const options = { platform: "claude-code", target: "project", json } as const;
+        try {
+            await executeList(options);
+            if (json) {
+                expect(JSON.parse(output()).bundles[0]).toMatchObject({
+                    name: "core",
+                    description: "core fixture",
+                    "use-when": "the project needs guidance",
+                });
+            } else {
+                expect(output()).toContain("core fixture — Use when: the project needs guidance");
+            }
+
+            write.mockClear();
+            await executeList({ ...options, bundle: "core" });
+            if (json) {
+                expect(JSON.parse(output()).units).toContainEqual(
+                    expect.objectContaining({ path: guide.target, optional: true, labels: ["experimental"] }),
+                );
+            } else {
+                expect(output()).toMatch(/guide\.md\s+installed\s+\(optional, experimental\) guide description/);
+            }
+        } finally {
+            write.mockRestore();
+        }
     });
 
     it("requires a target for JSON list output before prompting", async () => {
@@ -710,10 +891,9 @@ describe("lock-file command flows", () => {
             const lock = await readLock();
             expect(lock.bundles.core.units["skills/beta"]).toBeUndefined();
             expect(lock.bundles.core.declined).not.toContain("skills/beta");
-            expect(vi.mocked(warnReleased)).toHaveBeenCalledWith(
-                [expect.objectContaining({ targetPath: "skills/beta", kind: "skill" })],
-                [],
-            );
+            expect(vi.mocked(warnReleased)).toHaveBeenCalledWith([
+                expect.objectContaining({ targetPath: "skills/beta", kind: "skill" }),
+            ]);
             expect(vi.mocked(warnKeptRemoved)).not.toHaveBeenCalled();
             expect(await checkUpdates()).toEqual([]);
 
@@ -749,7 +929,6 @@ describe("lock-file command flows", () => {
             expect(vi.mocked(warnForeign)).toHaveBeenCalledWith(
                 "core",
                 [expect.objectContaining({ targetPath: "skills/beta" })],
-                [],
                 makeProjectTarget(projectDir),
             );
             expect(vi.mocked(warnModified)).not.toHaveBeenCalled();
@@ -789,23 +968,11 @@ describe("lock-file command flows", () => {
             );
         });
 
-        it("rejects --block without a bundle and in a bundle without blocks", async () => {
-            const options = { platform: "claude-code" as const, target: "project" as const };
-            await expect(executeInstall({ ...options, blocks: ["x"] })).rejects.toThrow(
-                "--block requires a bundle name",
-            );
-            await expect(executeInstall({ ...options, bundle: "core", blocks: ["x"] })).rejects.toThrow(
-                "Unknown block 'x' in bundle 'core'. The bundle has no blocks.",
-            );
-        });
-
         it("keeps a modified unit unchecked in the wizard installed and hints at --force", async () => {
             await install();
             await fs.appendFile(betaFile(), "local edit");
             mockIsInteractive.mockReturnValue(true);
-            mockSelectBundleItems.mockResolvedValue(
-                new Map([["core", { units: ["skills/alpha", "agents/guide.md"], blocks: [] }]]),
-            );
+            mockSelectBundleItems.mockResolvedValue(new Map([["core", ["skills/alpha", "agents/guide.md"]]]));
             await install();
             const lock = await readLock();
             expect(lock.bundles.core.units["skills/beta"]).toBeDefined();

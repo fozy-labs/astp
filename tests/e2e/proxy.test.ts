@@ -206,7 +206,7 @@ it("skips organization-owned bundle names in the install wizard", async () => {
         version: "1.0.0",
         description: "Organization owned",
         default: false,
-        items: [{ source: "other/rules/a.md", target: "rules/a.md", category: "rule" }],
+        items: [{ source: "other/rules/other.md", target: "rules/other.md", category: "rule" }],
     };
     await writeUpstream(bundle(), { "core/rules/a.md": "a\n", "core/rules/b.md": "b\n" });
     const upstreamManifest = JSON.parse(await fs.readFile(source(), "utf8")) as Manifest;
@@ -221,7 +221,7 @@ it("skips organization-owned bundle names in the install wizard", async () => {
     vi.mocked(confirmProxyAction).mockResolvedValue(true);
     vi.mocked(selectBundleItems).mockImplementation(async (entries) => {
         expect(entries.map((entry) => entry.bundle.name)).toEqual(["core"]);
-        return new Map([["core", { units: ["rules/a.md", "rules/b.md"], blocks: [] }]]);
+        return new Map([["core", ["rules/a.md", "rules/b.md"]]]);
     });
 
     await executeProxyInstall({ source: source() });

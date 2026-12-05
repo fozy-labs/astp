@@ -1,27 +1,26 @@
 import fs from "node:fs/promises";
+import path from "node:path";
 
 import {
-    assertBundleBlocks,
     assertBundleSources,
     DEFAULT_SOURCE,
     downloadBundle,
     downloadBundleRefs,
     groupTemplateItems,
+    isLegacyBlockUnit,
     isOptionalRef,
     loadInstalled,
-    readUnitBlockFiles,
     readUnitDescription,
     resolveBundle,
     resolveUnitPaths,
     syncBundle,
     validateUnitTargets,
 } from "@/core/index.js";
-import type { BlockSelections, ForceScope, UnitBlockFile } from "@/core/index.js";
+import type { ForceScope } from "@/core/index.js";
 import type { TemplateUnit } from "@/core/units.js";
 import type { Bundle, FileStatus, InstalledBundle, InstallTarget, InstallTargetType, Platform } from "@/types/index.js";
 import { bundleSupportsPlatform, filterBundlesByPlatform, getBundlePlatforms, resolveTarget } from "@/types/index.js";
 import { describeUnitCounts, installRetry } from "@/ui/format.js";
-import type { BlockOption, BundleChoice } from "@/ui/prompts.js";
 import {
     cancelNoBundles,
     confirmInstall,
@@ -33,9 +32,7 @@ import {
     showInfo,
     showSuccess,
     spinner,
-    warnBlockConflicts,
     warnForeign,
-    warnKeptBlocks,
     warnKeptRemoved,
     warnLegacyModified,
     warnModified,
@@ -43,7 +40,6 @@ import {
     warnUnavailable,
 } from "@/ui/prompts.js";
 
-import { initialInstallBlocks, installBlockOptions, resolveBlockKeys, selectInstallBlocks } from "./blocks.js";
 import type { OpenedSource } from "./sources.js";
 import { lockedRefRevisions, Sources } from "./sources.js";
 
@@ -51,7 +47,6 @@ export interface InstallOptions {
     bundle?: string;
     source?: string;
     skills?: string[];
-    blocks?: string[];
     force?: boolean;
     platform?: Platform;
     target?: InstallTargetType;
@@ -64,7 +59,6 @@ interface BundlePlan {
     declined: Set<string>;
     tempDir: string;
     units: TemplateUnit[];
-    blockSelections: BlockSelections;
     force: ForceScope;
 }
 
@@ -73,15 +67,13 @@ interface DownloadedBundle {
     source: OpenedSource;
     tempDir: string;
     units: TemplateUnit[];
-    /** Unit path → its files with blocks. */
-    unitBlockFiles: Map<string, Map<string, UnitBlockFile>>;
 }
 
 export async function executeInstall(options: InstallOptions): Promise<void> {
-    if (options.skills?.length && !options.bundle) throw new Error("--skill requires a bundle name");
-    if (options.blocks?.length && !options.bundle) throw new Error("--block requires a bundle name");
+    const skills = options.skills ?? [];
+    const additive = skills.length > 0;
+    if (additive && !options.bundle) throw new Error("--skill requires a bundle name");
     if (!options.bundle) requireTerminal("install needs a bundle name without a terminal");
-    const additive = Boolean(options.skills?.length || options.blocks?.length);
     const platform: Platform = options.platform ?? (await selectPlatform());
     const target: InstallTarget = options.target
         ? resolveTarget(platform, options.target)
@@ -95,13 +87,23 @@ export async function executeInstall(options: InstallOptions): Promise<void> {
     try {
         const openFor = (bundleName: string): Promise<OpenedSource> => {
             const lockBundle = installedState.lock.bundles[bundleName];
+            // Replacing an unverifiable unit is a migration to the current source, not a locked restore.
+            const migrate =
+                options.force &&
+                Object.entries(lockBundle?.units ?? {}).some(
+                    ([unitPath, unit]) =>
+                        isLegacyBlockUnit(unit) &&
+                        (!additive || skills.includes(unitPath) || skills.includes(path.posix.basename(unitPath))),
+                );
             return sources.open(
                 options.source ?? lockBundle?.source ?? DEFAULT_SOURCE,
                 options.source ? "cli" : "lock",
-                {
-                    lockedCommit: lockBundle?.resolvedCommit,
-                    lockedSpec: lockBundle?.source,
-                },
+                migrate
+                    ? {}
+                    : {
+                          lockedCommit: lockBundle?.resolvedCommit,
+                          lockedSpec: lockBundle?.source,
+                      },
             );
         };
         s.start("Fetching manifest...");
@@ -143,7 +145,7 @@ export async function executeInstall(options: InstallOptions): Promise<void> {
             assertBundlePlatform(bundle, platform);
         }
 
-        // Block choices need the template content; optional refs wait for selection.
+        // Optional refs wait for selection.
         const [only] = candidates;
         s.start(candidates.length === 1 && only ? `Downloading ${only.bundle.name}...` : "Downloading bundles...");
         const downloaded: DownloadedBundle[] = [];
@@ -151,7 +153,7 @@ export async function executeInstall(options: InstallOptions): Promise<void> {
             try {
                 const units = groupTemplateItems(bundle, platform);
                 validateUnitTargets(target.rootDir, units);
-                const downloadUnits = units.filter((unit) => !isOptionalRef(unit) || Boolean(options.blocks?.length));
+                const downloadUnits = units.filter((unit) => !isOptionalRef(unit));
                 const tempDir = await downloadBundle(
                     source.source,
                     bundle,
@@ -163,14 +165,11 @@ export async function executeInstall(options: InstallOptions): Promise<void> {
                 );
                 tempDirs.push(tempDir);
                 await assertBundleSources(tempDir, bundle.name, downloadUnits);
-                await assertBundleBlocks(tempDir, bundle.name, downloadUnits);
-                const unitBlockFiles = new Map<string, Map<string, UnitBlockFile>>();
                 for (const unit of units) {
                     const description = await readUnitDescription(tempDir, unit);
                     if (description) unit.description = description;
-                    unitBlockFiles.set(unit.relativePath, await readUnitBlockFiles(tempDir, unit, platform));
                 }
-                downloaded.push({ bundle, source, tempDir, units, unitBlockFiles });
+                downloaded.push({ bundle, source, tempDir, units });
             } catch (error) {
                 if (options.bundle !== undefined) throw error;
                 unavailable.push({ bundle: bundle.name, message: errorMessage(error) });
@@ -188,35 +187,24 @@ export async function executeInstall(options: InstallOptions): Promise<void> {
             warnUnavailable(unavailable, target);
         }
 
-        let chosen: Map<string, BundleChoice> | undefined;
+        let chosen: Map<string, string[]> | undefined;
         if (isInteractive() && !additive) {
             chosen = await selectBundleItems(
-                downloaded.map(({ bundle, units, unitBlockFiles }) => {
-                    const lockBundle = installedState.lock.bundles[bundle.name];
+                downloaded.map(({ bundle, units }) => {
                     const installed = installedState.bundles.find((entry) => entry.bundleName === bundle.name);
-                    const blocks = new Map<string, BlockOption[]>();
-                    const blockDefaults: string[] = [];
-                    for (const [unitPath, blockFiles] of unitBlockFiles) {
-                        const blockOptions = installBlockOptions(blockFiles);
-                        if (blockOptions.length === 0) continue;
-                        blocks.set(unitPath, blockOptions);
-                        blockDefaults.push(...initialInstallBlocks(blockFiles, lockBundle?.units[unitPath]));
-                    }
                     return {
                         bundle,
                         units,
                         defaults: defaultSelection(units, installed),
                         preselected:
                             options.bundle !== undefined || primary.manifest.bundles[bundle.name]?.default === true,
-                        blocks,
-                        blockDefaults,
                     };
                 }),
             );
         }
 
         const selectionFailures: typeof unavailable = [];
-        for (const { bundle, source, tempDir, units, unitBlockFiles } of downloaded) {
+        for (const { bundle, source, tempDir, units } of downloaded) {
             const choice = chosen?.get(bundle.name);
             if (chosen && !choice) continue;
             const paths = new Set(units.map((unit) => unit.relativePath));
@@ -230,14 +218,21 @@ export async function executeInstall(options: InstallOptions): Promise<void> {
             let matched = new Set<string>();
 
             if (additive) {
-                matched = resolveUnitPaths(options.skills ?? [], units, bundle.name);
+                const removedLegacy = Object.entries(installedState.lock.bundles[bundle.name]?.units ?? {}).filter(
+                    ([unitPath, unit]) => !paths.has(unitPath) && isLegacyBlockUnit(unit),
+                );
+                matched = resolveUnitPaths(
+                    skills,
+                    [...units, ...removedLegacy.map(([relativePath]) => ({ relativePath }))],
+                    bundle.name,
+                );
                 selected = new Set([...tracked, ...matched]);
                 const previouslyTracked = tracked.size > 0 || oldDeclined.size > 0;
                 declined = previouslyTracked
                     ? new Set([...oldDeclined].filter((unitPath) => !matched.has(unitPath)))
                     : new Set([...paths].filter((unitPath) => !matched.has(unitPath)));
             } else if (choice) {
-                selected = new Set(choice.units);
+                selected = new Set(choice);
                 declined = new Set([...paths].filter((unitPath) => !selected.has(unitPath)));
             } else {
                 selected = new Set(
@@ -268,11 +263,9 @@ export async function executeInstall(options: InstallOptions): Promise<void> {
                             : undefined,
                     );
                     await assertBundleSources(tempDir, bundle.name, selectedRefs);
-                    await assertBundleBlocks(tempDir, bundle.name, selectedRefs);
                     for (const unit of selectedRefs) {
                         const description = await readUnitDescription(tempDir, unit);
                         if (description) unit.description = description;
-                        unitBlockFiles.set(unit.relativePath, await readUnitBlockFiles(tempDir, unit, platform));
                     }
                 } catch (error) {
                     s.stop(`Failed to download selected ${bundle.name} skills.`);
@@ -285,38 +278,8 @@ export async function executeInstall(options: InstallOptions): Promise<void> {
                 s.stop(`Downloaded selected ${bundle.name} skills.`);
             }
 
-            const requested = resolveBlockKeys(options.blocks ?? [], unitBlockFiles, bundle.name);
-            for (const unitPath of requested.keys()) {
-                selected.add(unitPath);
-                declined.delete(unitPath);
-            }
-            // --skill/--block scopes --force to what was named; an untracked
-            // unit named by --block needs a whole-unit force to be installed.
-            const force: ForceScope = !options.force
-                ? false
-                : additive
-                  ? {
-                        units: new Set([...matched, ...[...requested.keys()].filter((p) => !tracked.has(p))]),
-                        blocks: new Set(
-                            [...requested].flatMap(([unitPath, keys]) => (tracked.has(unitPath) ? [...keys] : [])),
-                        ),
-                    }
-                  : true;
-            const lockBundle = installedState.lock.bundles[bundle.name];
-            const chosenBlocks = choice ? new Set(choice.blocks) : undefined;
-            const blockSelections: BlockSelections = new Map();
-            for (const unit of units) {
-                if (!selected.has(unit.relativePath)) continue;
-                const blockFiles = unitBlockFiles.get(unit.relativePath)!;
-                if (blockFiles.size === 0) continue;
-                const selections = selectInstallBlocks(blockFiles, lockBundle?.units[unit.relativePath], {
-                    additive,
-                    requested: requested.get(unit.relativePath),
-                    chosen: chosenBlocks,
-                });
-                for (const [file, selection] of selections) blockSelections.set(file, selection);
-            }
-            plans.push({ bundle, source, selected, declined, tempDir, units, blockSelections, force });
+            const force: ForceScope = options.force ? (additive ? matched : true) : false;
+            plans.push({ bundle, source, selected, declined, tempDir, units, force });
         }
 
         if (selectionFailures.length > 0) {
@@ -361,7 +324,6 @@ export async function executeInstall(options: InstallOptions): Promise<void> {
                 units: plan.units,
                 selected: plan.selected,
                 declined: plan.declined,
-                blockSelections: plan.blockSelections,
                 force: plan.force,
             });
             totals.installed.push(...result.installed);
@@ -379,14 +341,8 @@ export async function executeInstall(options: InstallOptions): Promise<void> {
             if (modified.length > 0) warnModified(modified, retry(modified));
             if (legacy.length > 0) warnLegacyModified(legacy, retry(legacy));
             if (result.kept.length > 0) warnKeptRemoved(result.kept);
-            if (result.keptBlocks.length > 0) warnKeptBlocks(result.keptBlocks);
-            if (result.released.length > 0 || result.releasedBlocks.length > 0) {
-                warnReleased(result.released, result.releasedBlocks);
-            }
-            if (result.foreign.length > 0 || result.foreignBlocks.length > 0) {
-                warnForeign(plan.bundle.name, result.foreign, result.foreignBlocks, target, options.source);
-            }
-            if (result.conflictBlocks.length > 0) warnBlockConflicts(result.conflictBlocks);
+            if (result.released.length > 0) warnReleased(result.released);
+            if (result.foreign.length > 0) warnForeign(plan.bundle.name, result.foreign, target, options.source);
             s.stop(`Installed ${plan.bundle.name}.`);
         }
 

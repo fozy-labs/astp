@@ -1,7 +1,6 @@
 import fs from "node:fs/promises";
 
 import {
-    assertBundleBlocks,
     assertBundleSources,
     checkManifestVersion,
     closeSource,
@@ -108,7 +107,6 @@ export async function executeProxyInstall(options: ProxyInstallOptions): Promise
             const downloaded = await downloadProxyBundle(opened.source, bundle);
             tempDirs.push(downloaded.tempDir);
             await assertBundleSources(downloaded.tempDir, name, downloaded.units);
-            await assertBundleBlocks(downloaded.tempDir, name, downloaded.units);
             for (const unit of downloaded.units) {
                 const description = await readUnitDescription(downloaded.tempDir, unit);
                 if (description) unit.description = description;
@@ -131,7 +129,7 @@ export async function executeProxyInstall(options: ProxyInstallOptions): Promise
         sources.warnIfNewer();
 
         const additive = Boolean(options.skills?.length);
-        let chosen: Map<string, { units: string[] }> | undefined;
+        let chosen: Map<string, string[]> | undefined;
         if (isInteractive() && !additive) {
             chosen = await selectBundleItems(
                 candidates.map((candidate) => ({
@@ -141,8 +139,6 @@ export async function executeProxyInstall(options: ProxyInstallOptions): Promise
                     preselected:
                         options.bundle !== undefined ||
                         primary.manifest.bundles[candidate.bundle.name]?.default === true,
-                    blocks: new Map(),
-                    blockDefaults: [],
                 })),
             );
         }
@@ -159,7 +155,7 @@ export async function executeProxyInstall(options: ProxyInstallOptions): Promise
             if (chosen) {
                 const choice = chosen.get(bundle.name);
                 if (!choice) continue;
-                selected = new Set(choice.units);
+                selected = new Set(choice);
             } else if (additive) {
                 const matched = resolveUnitPaths(options.skills ?? [], candidate.units, bundle.name);
                 const previous = tracked.size > 0 || oldDeclined.size > 0;
@@ -280,7 +276,6 @@ export async function executeProxyUpdate(options: ProxyOptions & { force?: boole
             const downloaded = await downloadProxyBundle(source.source, upstream);
             tempDirs.push(downloaded.tempDir);
             await assertBundleSources(downloaded.tempDir, bundleName, downloaded.units);
-            await assertBundleBlocks(downloaded.tempDir, bundleName, downloaded.units);
             const byPath = new Map(
                 [...downloaded.units, ...downloaded.remoteRefs].map((unit) => [unit.relativePath, unit]),
             );

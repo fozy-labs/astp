@@ -1,6 +1,6 @@
 # Guard
 
-`/git guard` makes destructive git commands need the user's approval from the agent runtime itself, whatever the agent remembers.
+The guard makes destructive git commands need the user's approval from the agent runtime itself, whatever the agent remembers.
 
 ## Procedure
 
@@ -10,9 +10,9 @@
    |------------------|--------------------------------------------------------------------------------------|------------------------------------------------------------------|
    | ask rules        | the runtime shows its usual approval prompt                                          | rules match command text: `git -C <dir> push --force` slips past |
    | ask rules + hook | the same prompt; the hook also parses the command and catches `-C`, `-c`, flag order | the hook script lives on disk and needs `node`                   |
-   | deny rules       | the command is refused, no prompt                                                    | `/git` cannot run it either, even on the user's word             |
+   | deny rules       | the command is refused, no prompt                                                    | the agent cannot run it either, even on the user's word          |
 
-2. Write to the level the `/git` skill is installed at — the project when the skill sits under the project, the user otherwise:
+2. Pick the level: the project (shared with everyone working in the repository) or the user (every project on this machine). Take it from the request or settle the default from the environment — e.g. where the git skills and the existing permission rules live; ask the user, recommending one, when it stays unclear:
 
    | Example     | Project                 | User                                                                        | Note                                                                                         |
    |-------------|-------------------------|-----------------------------------------------------------------------------|----------------------------------------------------------------------------------------------|
@@ -128,7 +128,7 @@ if (hit) {
         hookSpecificOutput: {
             hookEventName: "PreToolUse",
             permissionDecision: "ask",
-            permissionDecisionReason: "Destructive git command: approval required by /git guard.",
+            permissionDecisionReason: "Destructive git command: approval required by the git guard.",
         },
     }));
 }

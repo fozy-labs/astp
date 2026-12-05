@@ -38,7 +38,6 @@ vi.mock("@/ui/prompts.js", () => ({
     selectTarget: vi.fn(),
     selectBundleItems: vi.fn(),
     cancelNoBundles: vi.fn(),
-    selectBlocks: vi.fn(),
     selectNewUnits: vi.fn(),
     confirmInstall: vi.fn(),
     showSuccess: vi.fn(),
@@ -47,8 +46,6 @@ vi.mock("@/ui/prompts.js", () => ({
     showUpdateReport: vi.fn(),
     warnModified: vi.fn(),
     warnLegacyModified: vi.fn(),
-    warnBlockConflicts: vi.fn(),
-    warnKeptBlocks: vi.fn(),
     warnKeptRemoved: vi.fn(),
     warnReleased: vi.fn(),
     warnForeign: vi.fn(),
@@ -118,17 +115,9 @@ describe("E2E: check", () => {
         expect(mockShowCheckReport).not.toHaveBeenCalled();
     });
 
-    // T35: Check lists units changed locally — modified files and dirty block files
+    // T35: Check lists units changed locally
     it("T35: passes locally changed units to the report", async () => {
-        manifest.bundles.pipeline!.items.push({
-            source: "pipeline/rules/fillable.rules.md",
-            target: "rules/fillable.rules.md",
-            category: "rule",
-        });
-        const tplDir = await setupTemplateDir(manifest, "pipeline", {
-            "rules/fillable.rules.md":
-                '---\ndescription: fillable\n---\n\n<astp-block name="a">\nfill me\n</astp-block>\n',
-        });
+        const tplDir = await setupTemplateDir(manifest, "pipeline");
         templateDirs.push(tplDir);
         mockDownloadBundle.mockResolvedValue(tplDir);
         await executeInstall({ bundle: "pipeline", platform: "claude-code", target: "project" });
@@ -136,8 +125,6 @@ describe("E2E: check", () => {
         const rootDir = makeProjectTarget(projectDir).rootDir;
         await fs.appendFile(path.join(rootDir, "agents/pipeline-orchestrator.agent.md"), "\nlocal edit\n");
         await fs.appendFile(path.join(rootDir, "agents/pipeline-approve.agent.md"), "\nlocal edit\n");
-        const blockFile = path.join(rootDir, "rules/fillable.rules.md");
-        await fs.writeFile(blockFile, (await fs.readFile(blockFile, "utf8")).replace("fill me", "filled in"));
 
         manifest.bundles.pipeline!.items = manifest.bundles.pipeline!.items.filter(
             (item) => item.target !== "agents/pipeline-orchestrator.agent.md",
@@ -152,14 +139,11 @@ describe("E2E: check", () => {
         const changed = mockShowCheckReport.mock.calls[0]?.[2];
         expect(changed).toContainEqual({
             path: "agents/pipeline-orchestrator.agent.md",
-            modified: true,
             force: "delete",
         });
         expect(changed).toContainEqual({
             path: "agents/pipeline-approve.agent.md",
-            modified: true,
             force: "replace",
         });
-        expect(changed).toContainEqual({ path: "rules/fillable.rules.md", modified: false, force: null });
     });
 });

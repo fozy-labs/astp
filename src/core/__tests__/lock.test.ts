@@ -241,9 +241,9 @@ describe("lock block fields", () => {
         await fs.rm(rootDir, { recursive: true, force: true });
     });
 
-    it("round-trips block fields with sorted keys", async () => {
+    it("preserves opaque legacy block fields unchanged on write", async () => {
         await writeLock(rootDir, {
-            schemaVersion: 1,
+            schemaVersion: 2,
             bundles: {
                 core: {
                     source: "repo",
@@ -263,22 +263,24 @@ describe("lock block fields", () => {
         });
         const lock = await readLock(rootDir);
         const unit = lock.bundles.core!.units["rules/x.md"]!;
-        expect(Object.keys(unit.blocks!)).toEqual(["rules/x.md#a", "rules/x.md#b"]);
-        expect(unit.declinedBlocks).toEqual(["rules/x.md#c"]);
-        expect(unit.keptBlocks).toEqual(["rules/x.md#a", "rules/x.md#b"]);
+        expect(Object.keys(unit.blocks!)).toEqual(["rules/x.md#b", "rules/x.md#a"]);
+        expect(unit.declinedBlocks).toEqual(["rules/x.md#c", "rules/x.md#c"]);
+        expect(unit.keptBlocks).toEqual(["rules/x.md#b", "rules/x.md#a", "rules/x.md#b"]);
     });
 
     it.each([
         ["blocks without declinedBlocks", { blocks: { "a/b.md#x": "h" } }],
         ["declinedBlocks without blocks", { declinedBlocks: ["a/b.md#x"] }],
+        ["keptBlocks without the paired fields", { keptBlocks: ["a/b.md#x"] }],
+        ["non-object blocks", { blocks: [] }],
         ["non-hash block value", { blocks: { "a/b.md#x": 5 }, declinedBlocks: [] }],
-        ["invalid block name", { blocks: { "a/b.md#X": "h" }, declinedBlocks: [] }],
-        ["unsafe file part", { blocks: { "../x.md#a": "h" }, declinedBlocks: [] }],
+        ["block key without a path and name", { blocks: { "opaque key": "h" }, declinedBlocks: [] }],
+        ["unsafe block path", { blocks: { "../x.md#a": "h" }, declinedBlocks: [] }],
         ["non-string declinedBlocks entry", { blocks: {}, declinedBlocks: [3] }],
-        ["keptBlocks without blocks", { keptBlocks: ["a/b.md#x"] }],
+        ["invalid declined block name", { blocks: {}, declinedBlocks: ["a/b.md#X"] }],
         ["non-array keptBlocks", { blocks: {}, declinedBlocks: [], keptBlocks: "a/b.md#x" }],
         ["non-string keptBlocks entry", { blocks: {}, declinedBlocks: [], keptBlocks: [3] }],
-        ["invalid keptBlocks key", { blocks: {}, declinedBlocks: [], keptBlocks: ["../x.md#a"] }],
+        ["invalid kept block key", { blocks: {}, declinedBlocks: [], keptBlocks: ["../x.md#a"] }],
     ])("rejects %s", async (_label, fields) => {
         await fs.writeFile(
             path.join(rootDir, "astp.lock"),

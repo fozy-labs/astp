@@ -4,9 +4,9 @@
     "bundles": {
         "astp": {
             "name": "astp",
-            "version": "2.0.0",
-            "description": "astp CLI skill — install, update and fill astp bundles from an agent",
-            "use-when": "The user wants the agent to manage, recommend or fill astp bundles, skills and blocks",
+            "version": "3.0.0",
+            "description": "astp CLI skill — install, update and recommend astp bundles from an agent",
+            "use-when": "The user wants the agent to manage or recommend astp bundles, skills, agents and rules",
             "default": false,
             "platforms": [
                 "claude-code"
@@ -274,8 +274,8 @@
         },
         "thinking": {
             "name": "thinking",
-            "version": "3.0.0",
-            "description": "Reasoning skills — design decision derivation, plus optional experimental analysis, software architecture, and testing",
+            "version": "3.0.1",
+            "description": "Experimental reasoning skills — design decision derivation, analysis, software architecture, and testing",
             "use-when": "The project needs structured reasoning for UI/visual design derivation, root-cause and option analysis, software architecture, or testing",
             "default": false,
             "platforms": [
@@ -285,7 +285,10 @@
                 {
                     "source": "thinking/skills/design-derivation/SKILL.md",
                     "target": "skills/design-derivation/SKILL.md",
-                    "category": "skill"
+                    "category": "skill",
+                    "labels": [
+                        "experimental"
+                    ]
                 },
                 {
                     "source": "thinking/skills/design-derivation/references/anti-patterns.md",
@@ -500,30 +503,25 @@
         },
         "agreement": {
             "name": "agreement",
-            "version": "2.2.0",
-            "description": "Working agreement rule, communication, tracker and optional brainstorming skills and /retro, /git, /release and /settup-glossary commands — how the agent decides, asks, scopes changes, designs, writes for the user, works with Git and the issue tracker, releases, establishes project vocabulary and reviews work",
-            "use-when": "Any project or user setup that wants structured agent collaboration, design discussions, Git and issue-tracker workflows, releases, project vocabulary and session retrospectives",
+            "version": "3.0.0",
+            "description": "Communication skill and /settup-working-agreement, /retro, /git, /settup-git, /settup-release and /settup-glossary commands — how the agent decides, asks, scopes changes, writes for the user, works with Git and the Git host, releases, establishes project vocabulary and reviews work",
+            "use-when": "Any project or user setup that wants structured agent collaboration, Git and Git-host workflows, releases, project vocabulary and session retrospectives",
             "default": false,
             "platforms": [
                 "claude-code"
             ],
             "items": [
                 {
-                    "source": "agreement/rules/working-agreement.md",
-                    "target": "rules/working-agreement.md",
-                    "category": "rule"
-                },
-                {
-                    "source": "agreement/skills/communication/SKILL.md",
-                    "target": "skills/communication/SKILL.md",
+                    "source": "agreement/skills/settup-working-agreement/SKILL.md",
+                    "target": "skills/settup-working-agreement/SKILL.md",
                     "category": "skill",
                     "platforms": [
                         "claude-code"
                     ]
                 },
                 {
-                    "source": "agreement/skills/tracker/SKILL.md",
-                    "target": "skills/tracker/SKILL.md",
+                    "source": "agreement/skills/communication/SKILL.md",
+                    "target": "skills/communication/SKILL.md",
                     "category": "skill",
                     "platforms": [
                         "claude-code"
@@ -546,10 +544,9 @@
                     ]
                 },
                 {
-                    "source": "agreement/skills/release/SKILL.md",
-                    "target": "skills/release/SKILL.md",
+                    "source": "agreement/skills/settup-release/SKILL.md",
+                    "target": "skills/settup-release/SKILL.md",
                     "category": "skill",
-                    "optional": true,
                     "platforms": [
                         "claude-code"
                     ]
@@ -563,69 +560,33 @@
                     ]
                 },
                 {
-                    "source": "agreement/skills/git/references/guard.md",
-                    "target": "skills/git/references/guard.md",
-                    "category": "skill"
-                },
-                {
                     "source": "agreement/skills/git/references/isolation.md",
                     "target": "skills/git/references/isolation.md",
                     "category": "skill"
                 },
                 {
-                    "source": "agreement/skills/brainstorming/SKILL.md",
-                    "target": "skills/brainstorming/SKILL.md",
+                    "source": "agreement/skills/settup-git/SKILL.md",
+                    "target": "skills/settup-git/SKILL.md",
                     "category": "skill",
-                    "optional": true,
                     "platforms": [
                         "claude-code"
                     ]
                 },
                 {
-                    "source": "agreement/skills/brainstorming/builder-check-prompt.md",
-                    "target": "skills/brainstorming/builder-check-prompt.md",
+                    "source": "agreement/skills/settup-git/references/guard.md",
+                    "target": "skills/settup-git/references/guard.md",
                     "category": "skill"
                 },
                 {
-                    "source": "agreement/skills/brainstorming/visual-companion.md",
-                    "target": "skills/brainstorming/visual-companion.md",
-                    "category": "skill"
-                },
-                {
-                    "source": "agreement/skills/brainstorming/scripts/frame-template.html",
-                    "target": "skills/brainstorming/scripts/frame-template.html",
-                    "category": "skill"
-                },
-                {
-                    "source": "agreement/skills/brainstorming/scripts/helper.js",
-                    "target": "skills/brainstorming/scripts/helper.js",
-                    "category": "skill"
-                },
-                {
-                    "source": "agreement/skills/brainstorming/scripts/server.cjs",
-                    "target": "skills/brainstorming/scripts/server.cjs",
-                    "category": "skill"
-                },
-                {
-                    "source": "agreement/skills/brainstorming/scripts/start-server.sh",
-                    "target": "skills/brainstorming/scripts/start-server.sh",
-                    "category": "skill"
-                },
-                {
-                    "source": "agreement/skills/brainstorming/scripts/stop-server.sh",
-                    "target": "skills/brainstorming/scripts/stop-server.sh",
-                    "category": "skill"
-                },
-                {
-                    "source": "agreement/skills/brainstorming/LICENSE",
-                    "target": "skills/brainstorming/LICENSE",
+                    "source": "agreement/skills/settup-git/changelog/migration-agreement-2.md",
+                    "target": "skills/settup-git/changelog/migration-agreement-2.md",
                     "category": "skill"
                 }
             ]
         },
         "web": {
             "name": "web",
-            "version": "2.0.0",
+            "version": "3.0.0",
             "description": "Modern web platform guidance — browser APIs, CSS, performance, accessibility and responsible fallbacks",
             "use-when": "The project builds web applications and needs current web platform capabilities and browser compatibility guidance",
             "default": false,
@@ -635,7 +596,7 @@
             "items": [],
             "refs": [
                 {
-                    "source": "gh:GoogleChrome/modern-web-guidance/skills/modern-web-guidance#4f2b13e25c5815b3f080ca0d983e828d96561a0f",
+                    "source": "gh:GoogleChrome/modern-web-guidance/skills/modern-web-guidance#2b4aa13a72dd47cd135b06ce5abfccd92e19b24f",
                     "target": "skills/modern-web-guidance"
                 }
             ]

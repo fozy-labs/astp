@@ -62,7 +62,7 @@ A referenced directory must contain `SKILL.md`. Astp installs every regular file
 
 The same `target` path lands under the platform's own root, so write bundle items as if they live directly under `skills/<name>/SKILL.md`, `agents/...`, etc. Agent and rule items can override that path for a platform with `targets`.
 
-A platform filter is a platform value or its negation, such as `"claude-code"` or `"!claude-code"`. Positive entries form an allowlist; negated entries exclude a platform. With negations only, every platform except the excluded ones is supported. The same rules apply to bundles, units and blocks.
+A platform filter is a platform value or its negation, such as `"claude-code"` or `"!claude-code"`. Positive entries form an allowlist; negated entries exclude a platform. With negations only, every platform except the excluded ones is supported.
 
 ### TemplateItem fields
 
@@ -80,6 +80,7 @@ A platform filter is a platform value or its negation, such as `"claude-code"` o
 
 - `source` paths follow the pattern `<bundleName>/<category>/<filename>`.
 - The default `target` equals `source` with the bundle name prefix stripped. `targets` changes only the install path, not the canonical source.
+- On each platform, unit targets cannot coincide or nest, even across bundles. A skill owns its entire directory.
 - Bundle names and every `/`-separated target segment must be valid file names on Windows, macOS and Linux: at most 255 UTF-8 bytes, no `\ : * ? " < > |`, control or bidi characters, no trailing dot or space, no reserved device names (`con`, `nul`, `com1`…) or short names like `NAME~1`. No two bundle names, and no two effective targets or folders in a bundle for one platform, may differ only in letter case or Unicode normalization. A target may not end in an OS clutter file name (`.DS_Store`, `Thumbs.db`, `desktop.ini`); astp ignores such files inside skills.
 
 ## Add a Bundle or File
@@ -96,46 +97,6 @@ Bundle versions follow semver:
 - **Minor**: New files added to the bundle.
 - **Patch**: Content fixes to existing files.
 
-## Blocks
-
-Any template file can split its body into named blocks; a file with an `<astp-block>` or `</astp-block>` line is a block file:
-
-```md
----
-description: Project map
----
-
-<astp-block name="project_map">
-## Project Map
-
-<FILL_INSTRUCTION>
-Describe the project file structure.
-</FILL_INSTRUCTION>
-</astp-block>
-
-<astp-block name="code_style" description="Code formatting and naming conventions" optional>
-Ready-made text.
-</astp-block>
-```
-
-Rules:
-
-- Block names match `[a-z][a-z0-9_]*`. Attributes: `name="…"` (required), `description="…"` (optional non-empty description shown in prompts and `astp list`), `use-when="…"` (optional non-empty guidance shown in `astp list`, omitted from interactive prompts), `labels="…"` (optional comma-separated distinct `[a-z][a-z0-9_-]*` tags, e.g. `labels="experimental"`), `platforms="…"` (optional comma-separated platform filters, e.g. `platforms="!claude-code"`), `optional` (not selected by default), `required` (always installed, never shown in the wizard). `optional` and `required` cannot combine. Write the opening tag with `name`, `description`, `use-when`, `labels` and `platforms` in double quotes, no spaces around `=`.
-- Tags are whole lines at column 0 outside code fences. Blocks may nest; selecting a nested block also selects its ancestors, and declining a block declines its descendants. Each block still has its own lock hash and local-edit protection. In a file with blocks, all text except the frontmatter lives inside blocks. Outside a code fence, no line inside a block may equal an installed tag (`<name>` or `</name>`) of any block in the file.
-- `<FILL_INSTRUCTION>` tells the consumer's agent to fill the block in place; while one is present, the CLI keeps a `<SETUP_REQUIRED>` block at the top of the installed file.
-- On install a block renders as `<project_map>…</project_map>` — the name becomes the tag. `SETUP_REQUIRED`/`FILL_INSTRUCTION` are CLI tags and are always uppercase.
-- A skill containing a file with blocks is excluded from `.claude-plugin/marketplace.json` — only astp understands blocks. `npm run generate:skills` fails on block parse errors in any manifest item that is `.md` or has blocks.
-
-Lock state: a unit with blocks stores `blocks` (`<file>#<name>` → block hash) and `declinedBlocks` in `astp.lock`; a block file adds only its frontmatter to the unit `hash`.
-
-| Action | Result |
-|--------|--------|
-| `install` | selected blocks render; deselected go to `declinedBlocks` (kept if locally changed, unless `--force`) |
-| `update` | unchanged blocks get the new template; blocks changed on both sides get a `<FILL_INSTRUCTION>` wrapper with the new version; blocks removed upstream are removed unless locally changed; `--force` restores locally changed blocks, except filled `<FILL_INSTRUCTION>` blocks |
-| `delete` | keeps a file with locally changed blocks or consumer text outside blocks, unless `--force` |
-
-An untracked regular file with template-matching frontmatter and parseable regions is adopted during install: consumer text stays outside managed blocks, identical regions are tracked, and conflicting regions are declined. Malformed regions, other file types and frontmatter changes remain foreign; `--force` replaces the whole file. Plain files and skill directories keep the exact-match adoption rule.
-
 ## Install State
 
-Files without blocks remain byte-identical to template sources. Files with blocks merge per block (see above) and are written with LF line endings. A skill directory is one unit: its hash covers every file in it, and install, update and delete handle it as a whole. Install state is recorded in `astp.lock` at the target root.
+Files are installed byte-for-byte from template sources. A skill directory is one unit: its hash covers every file in it, and install, update and delete handle it as a whole. Install state is recorded in `astp.lock` at the target root.
